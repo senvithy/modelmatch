@@ -17,14 +17,14 @@ import { DEFAULT_LINEUP, GRADER_PANEL, getModel, syncFromOpenRouter } from "@/li
 const MARKER: Record<string, string> = {
   "anthropic/claude-sonnet-5.6": "M1",
   "openai/gpt-5.4-mini": "M2",
-  "anthropic/claude-haiku-5.5": "M3",
-  "openai/gpt-5.4-nano": "M4",
+  "google/gemini-helium": "M3",
+  "x-ai/grok-4.7": "M4",
 };
 const QUALITY: Record<string, number> = {
   "anthropic/claude-sonnet-5.6": 9,
   "openai/gpt-5.4-mini": 8,
-  "anthropic/claude-haiku-5.5": 6,
-  "openai/gpt-5.4-nano": 5,
+  "google/gemini-helium": 6,
+  "x-ai/grok-4.7": 5,
 };
 
 function fakeClient(opts: { failModel?: string } = {}) {
@@ -34,7 +34,7 @@ function fakeClient(opts: { failModel?: string } = {}) {
       completions: {
         async create(body) {
           calls.push(body);
-          if (body.model === opts.failModel && !body.response_format) throw new Error("provider error for openai/gpt-5.4-nano");
+          if (body.model === opts.failModel && !body.response_format) throw new Error("provider error for x-ai/grok-4.7");
           let content: string;
           if (body.response_format) {
             // Judge: grade every <answer label="X">, using the hidden quality of whoever wrote it.
@@ -49,7 +49,7 @@ function fakeClient(opts: { failModel?: string } = {}) {
             });
           } else {
             const marker = MARKER[body.model];
-            content = body.model.includes("haiku") ? `As Claude, here is answer-from:${marker}` : `answer-from:${marker}`;
+            content = body.model.includes("gemini") ? `As Gemini Helium, here is answer-from:${marker}` : `answer-from:${marker}`;
           }
           return {
             id: "x", object: "chat.completion", created: 0, model: body.model,
@@ -103,7 +103,7 @@ describe("createBakeoff + publicView", () => {
       expect(json).not.toContain(id);
       expect(json).not.toContain(getModel(id).label);
     }
-    expect(json).not.toContain("Claude"); // the leaked self-reference is masked too
+    expect(json).not.toMatch(/gemini|helium/i); // the leaked self-reference is masked too
     expect(publicView(b).report).toBeNull();
   });
 
@@ -111,7 +111,7 @@ describe("createBakeoff + publicView", () => {
     const { calls } = await makeBakeoff();
     const judgeCalls = calls.filter((c) => c.response_format);
     expect(judgeCalls).toHaveLength(PROMPTS.length * GRADER_PANEL.length);
-    for (const c of judgeCalls) expect(String(c.messages[1].content)).not.toMatch(/claude|gpt|anthropic|openai/i);
+    for (const c of judgeCalls) expect(String(c.messages[1].content)).not.toMatch(/claude|gpt|anthropic|openai|gemini|google|grok|x-ai/i);
   });
 
   it("tracks real cost for contestants and judges", async () => {
@@ -122,10 +122,10 @@ describe("createBakeoff + publicView", () => {
   });
 
   it("survives a model failure without leaking which model failed", async () => {
-    const { b } = await makeBakeoff("openai/gpt-5.4-nano");
+    const { b } = await makeBakeoff("x-ai/grok-4.7");
     const view = publicView(b);
     expect(view.tasks.every((t) => t.answers.filter((a) => a.failed).length === 1)).toBe(true);
-    expect(JSON.stringify(view.warnings)).not.toMatch(/gpt|nano|openai/i);
+    expect(JSON.stringify(view.warnings)).not.toMatch(/grok|x-ai/i);
   });
 });
 
@@ -277,7 +277,7 @@ describe("real provider rules", () => {
     };
     const b = await createBakeoff({ ...args, client: noJudges });
     expect(publicView(reveal(b)).report!.recommendation).toBeNull();
-    expect(JSON.stringify(publicView(b))).not.toMatch(/sonnet|gpt-5/i);
+    expect(JSON.stringify(publicView(b))).not.toMatch(/sonnet|gpt-5|gemini|grok/i);
   });
 
   it("gives the free run back when a run is refunded", async () => {
@@ -285,6 +285,21 @@ describe("real provider rules", () => {
     const first = await checkAndReserve(run);
     await first.refundRun();
     await expect(checkAndReserve(run)).resolves.toBeTruthy();
+  });
+
+  it("masks Gemini and Grok, including version, maker and new company names", () => {
+    expect(redactIdentity("I'm Gemini Helium, made by Google.")).toBe("I'm [model], made by [model].");
+    expect(redactIdentity("I am a large language model, trained by Google")).toBe("I am a large language model, trained by [model]");
+    expect(redactIdentity("Google's Gemini 4 Neon from Google DeepMind")).toBe("[model] from [model]");
+    expect(redactIdentity("I'm Grok 4.7, built by xAI (now SpaceXSI, once SpaceXAI)")).toBe("I'm [model], built by [model] (now [model], once [model])");
+  });
+
+  it("leaves ordinary mentions of Google and similar words alone", () => {
+    for (const s of ["Share the Google Docs link and check Google Ads.", "Helium is lighter than neon.", "SpaceX launched a rocket."]) expect(redactIdentity(s)).toBe(s);
+  });
+
+  it("tests one model from each of four companies", () => {
+    expect(new Set(DEFAULT_LINEUP.map((id) => getModel(id).family)).size).toBe(4);
   });
 
   it("masks the model tier along with the name", () => {

@@ -5,12 +5,12 @@
  * format for every provider, so one client and one key cover the lineup.
  *
  * Prices here are FALLBACKS (USD per million tokens, list prices checked
- * 2026-12-22). At startup, `syncFromOpenRouter` replaces them with live
+ * 2026-12-22; Gemini and Grok 2026-12-28). At startup, `syncFromOpenRouter` replaces them with live
  * prices and reports any model slug OpenRouter doesn't recognize, so the
  * app never silently quotes stale numbers or calls a dead model.
  */
 
-export type Family = "anthropic" | "openai" | "google" | "other";
+export type Family = "anthropic" | "openai" | "google" | "xai" | "other";
 
 export interface ModelInfo {
   id: string; // OpenRouter slug, e.g. "anthropic/claude-sonnet-5.6"
@@ -29,15 +29,20 @@ export const MODELS: ModelInfo[] = [
   { id: "openai/gpt-6.3-astra", label: "GPT-6.3 Astra", family: "openai", tier: "frontier", inputPerMTok: 8, outputPerMTok: 40, priceSource: "fallback" },
   { id: "openai/gpt-5.4-mini", label: "GPT-5.4 mini", family: "openai", tier: "balanced", inputPerMTok: 0.75, outputPerMTok: 4.5, priceSource: "fallback" },
   { id: "openai/gpt-5.4-nano", label: "GPT-5.4 nano", family: "openai", tier: "fast", inputPerMTok: 0.2, outputPerMTok: 1.25, priceSource: "fallback" },
+  { id: "google/gemini-helium", label: "Gemini Helium", family: "google", tier: "balanced", inputPerMTok: 1.5, outputPerMTok: 7.5, priceSource: "fallback" },
+  // The company renamed itself SpaceXSI in 2026; OpenRouter still uses "x-ai".
+  { id: "x-ai/grok-4.7", label: "Grok 4.7", family: "xai", tier: "balanced", inputPerMTok: 2, outputPerMTok: 6, priceSource: "fallback" },
 ];
 
-/** Free-tier lineup: one strong and one fast model from each major lab. */
-export const DEFAULT_LINEUP = ["anthropic/claude-sonnet-5.6", "openai/gpt-5.4-mini", "anthropic/claude-haiku-5.5", "openai/gpt-5.4-nano"];
+/** Free-tier lineup: one mid-priced model from each of four companies. */
+export const DEFAULT_LINEUP = ["anthropic/claude-sonnet-5.6", "openai/gpt-5.4-mini", "google/gemini-helium", "x-ai/grok-4.7"];
 
 /**
  * Grader panel: one model from each of two families. Research on
  * LLM-as-judge shows models tend to prefer their own family's answers,
  * so we average across families and report when the judges disagree.
+ * Google and xAI have models in the lineup but no judge here, so any
+ * own-family preference can only help the Claude and GPT answers.
  */
 export const GRADER_PANEL = ["anthropic/claude-sonnet-5.6", "openai/gpt-5.4-mini"];
 

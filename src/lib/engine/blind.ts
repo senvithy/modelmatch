@@ -31,8 +31,35 @@ export function assignLabels(modelIds: string[], seed: string): BlindSlot[] {
  * That would break the blind test for both the user and the AI judges,
  * so identifying names are masked before anyone sees an answer.
  */
-const IDENTIFIERS = /\b(claude(?:[- ](?:sonnet|haiku|opus|fable))?(?:[- ]\d+(?:\.\d+)?)?|anthropic|chat\s?gpt|gpt-?[\d.o]+(?:[- ][a-z]+)?|openai|gemini|google deepmind|bard|llama|meta ai|mistral|grok|xai|deepseek|qwen)\b/gi;
+const IDENTIFIERS = new RegExp(
+  `\\b(${[
+    String.raw`claude(?:[- ](?:sonnet|haiku|opus|fable))?(?:[- ]\d+(?:\.\d+)?)?`,
+    "anthropic",
+    String.raw`chat\s?gpt`,
+    String.raw`gpt-?[\d.o]+(?:[- ][a-z]+)?`,
+    "openai",
+    String.raw`(?:google(?:'s|’s)?\s)?gemini(?:[- ]\d+(?:\.\d+)?)?(?:[- ](?:helium|hydrogen|neon|carbon|argon|flash|pro|ultra)(?:[- ]lite)?)?`,
+    String.raw`google\s(?:deepmind|ai)`,
+    "deepmind",
+    "bard",
+    String.raw`grok(?:[- ]\d+(?:\.\d+)?)?`,
+    String.raw`x\.?ai`,
+    String.raw`spacex[as]i`, // xAI's names since its 2026 rebrands
+    "llama",
+    String.raw`meta ai`,
+    "mistral",
+    "deepseek",
+    "qwen",
+  ].join("|")})\\b`,
+  "gi",
+);
+
+/**
+ * "Google" is masked only where a model is saying who made it. Masking it
+ * everywhere would damage honest answers about Google Docs, Google Ads, etc.
+ */
+const MADE_BY_GOOGLE = /\b((?:trained|made|built|developed|created|designed)(?: and [a-z]+)? (?:by|at)|(?:language|ai) model (?:from|by)) google\b/gi;
 
 export function redactIdentity(text: string): string {
-  return text.replace(IDENTIFIERS, "[model]");
+  return text.replace(IDENTIFIERS, "[model]").replace(MADE_BY_GOOGLE, "$1 [model]");
 }
