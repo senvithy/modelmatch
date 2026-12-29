@@ -1,38 +1,46 @@
 @import "tailwindcss";
 
 /*
- * ModelMatch visual language: the eye exam. "Better, A or B?"
- * Cool examination-room paper, slate ink, one examination green for
- * actions, and a lens-amber highlight that only ever means "your pick".
+ * ModelMatch visual language.
+ * White page, one deep green field for the opening and the result, brighter
+ * green for actions, and amber that only ever means "your pick".
  */
 :root {
-  --paper: #f6f7f4;
+  --paper: #fbfcfa;
   --surface: #ffffff;
-  --ink: #1d2430;
-  --muted: #5e6876;
-  --rule: #d9ddd6;
-  --lens: #2e6e61;
+  --wash: #edf4f0;
+  --ink: #14211e;
+  --muted: #55635f;
+  --rule: #dbe3df;
+  --lens: #1c6b5a;
+  --lens-deep: #155446;
   --lens-ink: #ffffff;
+  --band: #0f3d34;
+  --band-ink: #ffffff;
+  --band-soft: #bcd8cf;
   --pick: #f2b33d;
-  --pick-wash: #fdf3dc;
+  --pick-wash: #fff6e0;
   --danger: #a4372a;
+  --lift: 0 1px 2px rgb(15 45 38 / .05), 0 8px 24px -12px rgb(15 45 38 / .16);
   --font-display: "Archivo", ui-sans-serif, system-ui, sans-serif;
-  --font-read: "Source Serif 4", Georgia, serif;
   color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --paper: #12161c;
-    --surface: #181d24;
-    --ink: #e9ecef;
-    --muted: #9aa3ae;
-    --rule: #2a313b;
-    --lens: #5fb3a1;
-    --lens-ink: #0f1a17;
-    --pick: #f2b33d;
-    --pick-wash: #2b2415;
-    --danger: #e2806f;
+    --paper: #0e1513;
+    --surface: #161f1c;
+    --wash: #1a2824;
+    --ink: #e8eeeb;
+    --muted: #9dada7;
+    --rule: #2b3834;
+    --lens: #6cc3ae;
+    --lens-deep: #85d3c0;
+    --lens-ink: #0b1a16;
+    --band: #103a31;
+    --pick-wash: #2e2614;
+    --danger: #e98f7f;
+    --lift: none;
     color-scheme: dark;
   }
 }
@@ -46,33 +54,113 @@ body {
   font-feature-settings: "tnum" 1;
 }
 
-.read { font-family: var(--font-read); font-size: 1.0625rem; line-height: 1.65; }
+.read { font-size: 1.0625rem; line-height: 1.6; }
 
-/* The eye-chart hero: each line steps down like a real acuity chart. */
-.chart-line {
+.display {
   font-family: var(--font-display);
-  font-variation-settings: "wdth" 125;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  line-height: 1;
+  font-variation-settings: "wdth" 112;
+  font-weight: 750;
+  letter-spacing: -.025em;
+  line-height: 1.04;
+  text-wrap: balance;
 }
+
+.band { background: var(--band); color: var(--band-ink); overflow: hidden; }
+.card { background: var(--surface); border: 1px solid var(--rule); border-radius: 1rem; box-shadow: var(--lift); }
+
+.sample {
+  background: var(--surface); color: var(--ink); text-align: left;
+  border-radius: .9rem .9rem 0 0; padding: .9rem .8rem 1rem; border: 3px solid transparent; border-bottom: 0;
+  transition: transform .5s cubic-bezier(.3,1.4,.5,1), border-color .3s, background-color .3s;
+  transform: translateY(1.1rem);
+}
+.sample[data-picked="true"] { transform: none; border-color: var(--pick); background: var(--pick-wash); }
+@media (min-width: 640px) { .sample { padding: 1.1rem 1.2rem 1.5rem; } }
+
+.question { font-family: var(--font-display); font-size: clamp(1.3rem, 3.4vw, 1.6rem); font-weight: 650; line-height: 1.3; letter-spacing: -.012em; text-wrap: pretty; outline: none; transition: color .2s; }
+.question-note { display: block; margin-top: .6rem; font-size: 1rem; font-weight: 400; line-height: 1.55; letter-spacing: 0; color: var(--muted); }
+.question-done { font-size: 1rem; font-weight: 400; letter-spacing: 0; line-height: 1.5; color: var(--muted); }
+.question-done .question-note { display: none; }
 
 .btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: .5rem;
-  border-radius: 999px; padding: .7rem 1.25rem; font-weight: 600; font-size: .95rem;
-  transition: transform .08s ease, background-color .15s ease, opacity .15s;
+  display: inline-flex; align-items: center; justify-content: center; gap: .5rem; min-height: 2.75rem;
+  border: 1px solid transparent; border-radius: 999px; padding: .6rem 1.35rem; font-weight: 600; font-size: 1rem;
+  transition: transform .08s ease, background-color .15s ease, border-color .15s, color .15s, opacity .15s;
 }
 .btn:active { transform: scale(1.02, .95); }
+.btn:disabled { cursor: not-allowed; }
+.btn-lg { min-height: 3.25rem; padding-inline: 1.8rem; font-size: 1.0625rem; }
 .btn-primary { background: var(--lens); color: var(--lens-ink); }
-.btn-primary:disabled { opacity: .45; cursor: not-allowed; }
-.btn-quiet { border: 1px solid var(--rule); color: var(--ink); background: var(--surface); }
-.btn-quiet:hover { border-color: var(--muted); }
+.btn-primary:hover:not(:disabled) { background: var(--lens-deep); }
+.btn-primary:disabled, .btn-quiet:disabled { opacity: .5; }
+.btn-quiet { border-color: var(--rule); color: var(--ink); background: var(--surface); }
+.btn-quiet:hover:not(:disabled) { border-color: var(--muted); }
+.btn-pick { border: 1.5px solid var(--lens); color: var(--lens); background: transparent; }
+.btn-pick:hover:not(:disabled), .answer:hover .btn-pick:not(:disabled) { background: var(--lens); color: var(--lens-ink); }
+.answer[data-picked="true"] .btn-pick { border-color: transparent; color: var(--ink); background: transparent; }
+.btn-onband { background: #fff; color: #0f3d34; }
+.btn-onband:hover { background: #e4f0eb; }
+.btn-ghost { border-color: rgb(255 255 255 / .4); color: #fff; }
+.btn-ghost:hover { border-color: #fff; }
+
+.link { font-size: .9375rem; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 4px; }
+.link:hover { text-decoration-color: currentColor; }
+main .link { color: var(--lens); }
+
+.icon-btn { display: grid; place-items: center; flex: none; width: 2.75rem; height: 2.75rem; border-radius: 999px; color: var(--muted); transition: background-color .15s, color .15s; }
+.icon-btn:hover { background: var(--wash); color: var(--ink); }
 
 .chip {
   border: 1px solid var(--rule); background: var(--surface); border-radius: 999px;
-  padding: .45rem .9rem; font-size: .9rem; transition: background-color .12s, border-color .12s;
+  min-height: 2.75rem; padding: .5rem 1.1rem; font-size: 1rem; transition: background-color .12s, border-color .12s;
 }
-.chip[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.chip:hover { border-color: var(--lens); }
+.chip[aria-pressed="true"] { background: var(--lens); color: var(--lens-ink); border-color: var(--lens); }
+
+.segments { display: inline-flex; align-self: flex-start; background: var(--wash); border-radius: 999px; padding: .25rem; }
+.segments button { min-height: 2.5rem; padding: .3rem 1.1rem; border-radius: 999px; color: var(--muted); font-size: .9375rem; transition: background-color .15s, color .15s; }
+.segments button[aria-pressed="true"] { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 1px 3px rgb(15 45 38 / .16); }
+
+.field { display: block; width: 100%; border: 1px solid var(--rule); border-radius: .9rem; padding: .8rem 1.1rem; font-size: 1rem; box-shadow: var(--lift); transition: border-color .15s; }
+.field:hover { border-color: var(--muted); }
+.field::placeholder { color: var(--muted); opacity: .85; }
+
+.answer {
+  display: flex; flex-direction: column; min-width: 0; padding: 1.35rem 1.4rem; border-radius: 1.1rem;
+  background: var(--surface); border: 1px solid var(--rule); box-shadow: var(--lift), inset 0 0 0 0 var(--pick);
+  transition: border-color .2s, background-color .2s, box-shadow .2s;
+}
+.answer[data-picked="true"] { background: var(--pick-wash); border-color: var(--pick); box-shadow: var(--lift), inset 0 0 0 1px var(--pick); }
+
+/* Results table: a table on wide screens, one block per model on phones. */
+.results thead tr, .results tbody tr { border-bottom: 1px solid var(--rule); }
+.results th { font-size: .875rem; }
+@media (max-width: 640px) {
+  .results thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .results tbody, .results tr, .results td { display: block; }
+  .results tbody tr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; padding-block: 1.1rem; }
+  .results td { padding: 0; font-size: .9375rem; }
+  .results td:nth-child(1) { grid-column: 1 / 3; font-size: 1.0625rem; }
+  .results td:nth-child(2) { grid-column: 3 / 5; justify-self: end; align-self: center; }
+  .results td:nth-child(n+3)::before { content: attr(data-l); display: block; font-size: .8125rem; color: var(--muted); }
+}
+
+/* Genie effect: the panel pours out of the "How it works" link and back into it. */
+.genie {
+  margin: auto; width: min(46rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); overflow: auto;
+  background: var(--surface); color: var(--ink); border-radius: 1.5rem; transform-origin: 92% -10%;
+}
+.genie::backdrop { background: rgb(8 28 23 / .55); }
+.genie[open] { animation: genie .38s cubic-bezier(.2,.8,.25,1); }
+.genie[open]::backdrop { animation: fade .3s ease-out; }
+.genie[data-closing] { animation: genie .26s cubic-bezier(.6,0,.9,.4) reverse forwards; }
+.genie[data-closing]::backdrop { animation: fade .26s reverse forwards; }
+@keyframes genie {
+  from { opacity: 0; transform: translateY(-12vh) scale(.25, .12); clip-path: polygon(78% 0, 100% 0, 92% 100%, 80% 100%); }
+  55% { opacity: 1; clip-path: polygon(18% 0, 100% 0, 96% 100%, 34% 100%); }
+  to { opacity: 1; transform: none; clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%); }
+}
+@keyframes fade { from { opacity: 0; } }
 
 :focus-visible { outline: 3px solid var(--pick); outline-offset: 2px; border-radius: 6px; }
 
@@ -96,7 +184,7 @@ textarea, input { background: var(--surface); color: var(--ink); }
 
 /* Progress pills: the current task stretches. */
 .pill { height: .625rem; width: 1.25rem; border-radius: 999px; transition: width .35s cubic-bezier(.3,1.5,.5,1), background-color .2s; }
-.pill[aria-current="step"] { width: 2.5rem; }
+.pill[aria-current="step"], .pill[data-current="true"] { width: 2.5rem; }
 
 /* Edge glow: light travels round the panel while the test runs. */
 @property --glow { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
@@ -138,7 +226,7 @@ textarea, input { background: var(--surface); color: var(--ink); }
 @keyframes morph-in { from { opacity: 0; filter: blur(6px); } }
 @keyframes morph-out { to { opacity: 0; filter: blur(6px); } }
 
-/* The winner comes into focus, like the right lens dropping in. */
+/* The winner comes into focus. */
 .focus-in { animation: focus-in 1.1s cubic-bezier(.2,.7,.2,1) backwards; }
 @keyframes focus-in { from { opacity: .25; filter: blur(18px); } 55% { filter: blur(5px); } }
 

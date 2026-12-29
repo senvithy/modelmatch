@@ -11,6 +11,7 @@ import { classifyTask } from "@/lib/engine/classify";
 import { TASK_TYPE_LABELS, type TaskType } from "@/lib/engine/types";
 import { buildHandoffPrompt, MIN_TASK_CHARS, planAdd, splitTasks } from "@/lib/intake";
 import { readJson } from "@/lib/readJson";
+import { CloseIcon } from "./Chrome";
 import { beat, CopyIcon, MorphText, Odometer, prefersReducedMotion, RingCheck } from "./Motion";
 
 const USES: { type: TaskType; label: string; example: string }[] = [
@@ -33,8 +34,14 @@ const VOLUMES = [
 const FREE_MAX = 5;
 const BYOK_MAX = 30;
 type Step = "uses" | "tasks" | "volume" | "run";
+const STEPS: { id: Step; label: string }[] = [
+  { id: "uses", label: "Your work" },
+  { id: "tasks", label: "Your tasks" },
+  { id: "volume", label: "How often" },
+  { id: "run", label: "Run the test" },
+];
 
-export function Intake({ mock }: { mock: boolean }) {
+export function Intake({ mock, onStart }: { mock: boolean; onStart: () => void }) {
   const router = useRouter();
   const [step, setStep] = useState<Step>("uses");
   const [uses, setUses] = useState<TaskType[]>([]);
@@ -68,11 +75,23 @@ export function Intake({ mock }: { mock: boolean }) {
     const above = end ? end.getBoundingClientRect().top < 160 : false;
     end?.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: above ? "center" : "nearest" });
   }, [step, tasks.length, running, error]);
+  const lastStep = useRef<Step>("uses");
+  useEffect(() => {
+    // The button that was pressed is gone, so move keyboard and screen reader focus to the new question.
+    if (lastStep.current === step) return;
+    lastStep.current = step;
+    document.getElementById(`q-${step}`)?.focus({ preventScroll: true });
+  }, [step]);
   useEffect(() => {
     if (!running || finished) return;
     const t = setInterval(() => setElapsed((e) => e + 1), 1000);
     return () => clearInterval(t);
   }, [running, finished]);
+
+  function toTasks() {
+    onStart();
+    setStep("tasks");
+  }
 
   function addTask(text = draft) {
     const { add, notice } = planAdd(splitTasks(text), tasks, maxTasks);
@@ -106,12 +125,13 @@ export function Intake({ mock }: { mock: boolean }) {
   }
 
   return (
-    <section className="mx-auto mt-14 max-w-2xl" aria-label="Set up your test">
-      <ol className="flex flex-col gap-6">
-        <Bot>What do you mostly use AI for? Pick any that fit, or type your own.</Bot>
+    <section className={`mx-auto max-w-2xl ${step === "uses" ? "mt-12 sm:mt-16" : "mt-4 sm:mt-8"}`} aria-label="Set up your test">
+      <StepBar step={step} />
+      <ol className="mt-8 flex flex-col gap-7">
+        <Bot id="uses" current={step === "uses"}>What do you mostly use AI for?<span className="question-note">Pick any that fit, or type your own.</span></Bot>
         {step === "uses" ? (
-          <li className="flex flex-col gap-4">
-            <div className="flex flex-wrap gap-2">
+          <li className="flex flex-col gap-5">
+            <div className="flex flex-wrap gap-2.5">
               {USES.map((u) => (
                 <button key={u.type} className="chip" aria-pressed={uses.includes(u.type)} onClick={() => setUses((s) => (s.includes(u.type) ? s.filter((x) => x !== u.type) : [...s, u.type]))}>
                   {u.label}
@@ -124,39 +144,44 @@ export function Intake({ mock }: { mock: boolean }) {
                 id="other-use"
                 value={otherUse}
                 onChange={(e) => setOtherUse(e.target.value)}
-                onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) setStep("tasks"); }}
+                onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) toTasks(); }}
                 placeholder="e.g. planning lessons for my grade 4 class"
                 maxLength={120}
-                className="read mt-1.5 w-full rounded-xl border border-[var(--rule)] px-4 py-2.5 text-base"
+                className="field read mt-1.5"
               />
             </div>
-            <div><button className="btn btn-primary" onClick={() => setStep("tasks")}><MorphText text={useLabels.length ? "Next" : "Skip"} /></button></div>
+            <div><button className={`btn ${useLabels.length ? "btn-primary" : "btn-quiet"}`} onClick={toTasks}><MorphText text={useLabels.length ? "Continue" : "Skip this question"} /></button></div>
           </li>
         ) : (
           <You onEdit={() => setStep("uses")}><span className="break-words">{useLabels.length ? useLabels.join(", ") : "A bit of everything"}</span></You>
         )}
 
         {step !== "uses" && (
-          <Bot>
-            Now paste real things you've asked an AI to do recently, in your own wording. Or let the AI you already use pick them for you.
-            <span className="mt-1 block text-[0.95rem] text-[var(--muted)]">Up to {maxTasks} tasks. Leave out anything private: your tasks are sent to the AI providers to be answered.</span>
+          <Bot id="tasks" current={step === "tasks"}>
+            Which tasks should we test?
+            <span className="question-note">Paste up to {maxTasks} things you've asked an AI to do recently, in your own wording. Leave out anything private: your tasks are sent to the AI providers to be answered.</span>
           </Bot>
         )}
 
         {tasks.map((t, i) => (
-          <You key={i} order={Math.max(0, i - batchStart)} onRemove={step === "tasks" ? () => { setTasks((ts) => ts.filter((_, k) => k !== i)); setNotice(null); } : undefined}>
-            <span className="line-clamp-4 whitespace-pre-wrap">{t}</span>
-            <span className="mt-2 block text-xs opacity-70">Looks like: {TASK_TYPE_LABELS[classifyTask(t)].toLowerCase()}</span>
-          </You>
+          <li key={i} className="rise card flex items-start gap-3 py-3.5 pl-5 pr-2.5 [&+&]:-mt-4" style={{ "--i": Math.max(0, i - batchStart) } as React.CSSProperties}>
+            <div className="min-w-0 flex-1 py-1">
+              <p className="read line-clamp-3 whitespace-pre-wrap break-words">{t}</p>
+              <p className="mt-1.5 text-sm text-[var(--muted)]">{TASK_TYPE_LABELS[classifyTask(t)]}</p>
+            </div>
+            {step === "tasks" && (
+              <button className="icon-btn" aria-label={`Remove task ${i + 1}`} onClick={() => { setTasks((ts) => ts.filter((_, k) => k !== i)); setNotice(null); }}><CloseIcon size={16} /></button>
+            )}
+          </li>
         ))}
 
         {step === "tasks" && (
           <li className="flex flex-col gap-3">
             {tasks.length < maxTasks ? (
               <>
-                <div className="flex flex-wrap gap-2">
-                  <button className="chip" aria-pressed={!askingAI} onClick={() => setAskingAI(false)}>Paste my own</button>
-                  <button className="chip" aria-pressed={askingAI} aria-expanded={askingAI} onClick={() => setAskingAI(true)}>Ask my AI for them</button>
+                <div className="segments">
+                  <button aria-pressed={!askingAI} onClick={() => setAskingAI(false)}>Paste my own</button>
+                  <button aria-pressed={askingAI} aria-expanded={askingAI} onClick={() => setAskingAI(true)}>Ask my AI for them</button>
                 </div>
                 {askingAI && <AskYourAI prompt={buildHandoffPrompt({ uses: useLabels, count: Math.min(5, maxTasks - tasks.length) })} />}
                 <label htmlFor="task" className="sr-only">{askingAI ? "Your AI's reply" : `Task ${tasks.length + 1}`}</label>
@@ -167,13 +192,13 @@ export function Intake({ mock }: { mock: boolean }) {
                   onChange={(e) => { setDraft(e.target.value); setNotice(null); }}
                   onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) addTask(); }}
                   placeholder={askingAI ? "Paste your AI's whole reply here…" : tasks.length ? "Another task…" : "e.g. Rewrite this paragraph so it sounds less formal: …"}
-                  className="read w-full resize-y rounded-xl border border-[var(--rule)] p-4 text-base"
+                  className="field read resize-y"
                 />
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
                   <button className="btn btn-quiet" disabled={draft.trim().length < MIN_TASK_CHARS} onClick={() => addTask()}><MorphText text={found.length > 1 ? `Add ${found.length} tasks` : "Add task"} /></button>
                   {!askingAI && suggestions[0] && (
-                    <button className="text-sm text-[var(--muted)] underline underline-offset-4 hover:text-[var(--ink)]" onClick={() => addTask(suggestions[0].example)}>
-                      Out of ideas? Add an example {suggestions[0].label.toLowerCase()} task
+                    <button className="link min-h-11 text-left" onClick={() => addTask(suggestions[0].example)}>
+                      Out of ideas? Use an example
                     </button>
                   )}
                 </div>
@@ -182,13 +207,13 @@ export function Intake({ mock }: { mock: boolean }) {
               <p className="text-sm text-[var(--muted)]">That's the maximum of {maxTasks}{useOwnKey ? "" : " for a free test. With your own key you can test up to 30"}.</p>
             )}
             {notice && <p role="status" className="text-sm text-[var(--danger)]">{notice}</p>}
-            {tasks.length > 0 && <div><button className="btn btn-primary" onClick={() => { setNotice(null); setStep("volume"); }}>Done adding tasks</button></div>}
+            {tasks.length > 0 && <div className="mt-3 border-t border-[var(--rule)] pt-5"><button className="btn btn-primary" onClick={() => { setNotice(null); setStep("volume"); }}><MorphText text={`Continue with ${tasks.length} ${tasks.length === 1 ? "task" : "tasks"}`} /></button></div>}
           </li>
         )}
 
-        {(step === "volume" || step === "run") && <Bot>Roughly how many tasks like these do you give AI in a month? We'll use it to estimate what each model would cost you.</Bot>}
+        {(step === "volume" || step === "run") && <Bot id="volume" current={step === "volume"}>How many tasks like these do you give AI in a month?<span className="question-note">A rough guess is fine. We use it to estimate what each model would cost you.</span></Bot>}
         {step === "volume" && (
-          <li className="flex flex-wrap gap-2">
+          <li className="flex flex-wrap gap-2.5">
             {VOLUMES.map((v) => (
               <button key={v.n} className="chip" aria-pressed={volume === v.n} onClick={() => { setVolume(v.n); setStep("run"); }}>{v.label}</button>
             ))}
@@ -198,30 +223,31 @@ export function Intake({ mock }: { mock: boolean }) {
 
         {step === "run" && (
           <>
-            <Bot>
-              Ready. {tasks.length} {tasks.length === 1 ? "task goes" : "tasks go"} to Claude, GPT, Gemini and Grok. You'll see their answers with the names hidden and pick the best one each time. Then we reveal who wrote what.
+            <Bot id="run" current>
+              Ready to test {tasks.length === 1 ? "your task" : `your ${tasks.length} tasks`}
+              <span className="question-note">Claude, GPT, Gemini and Grok will each answer. You'll pick the best answer with the names hidden, then see who wrote what.</span>
             </Bot>
             <li className="flex flex-col gap-4">
               {!mock && (
                 <details className="text-sm" open={useOwnKey} onToggle={(e) => setUseOwnKey((e.target as HTMLDetailsElement).open)}>
-                  <summary className="cursor-pointer text-[var(--muted)] underline underline-offset-4">Use my own OpenRouter key (up to 30 tasks)</summary>
+                  <summary className="link cursor-pointer">Use my own OpenRouter key (up to 30 tasks)</summary>
                   <label htmlFor="key" className="mt-3 block text-[var(--muted)]">Your key is used for this test only and is never stored.</label>
-                  <input id="key" type="password" autoComplete="off" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="sk-or-…" className="mt-2 w-full rounded-lg border border-[var(--rule)] px-3 py-2 font-mono text-sm" />
+                  <input id="key" type="password" autoComplete="off" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="sk-or-…" className="field mt-2 font-mono" />
                 </details>
               )}
               {error && <p role="alert" className="rounded-lg border border-[var(--danger)] px-4 py-3 text-sm text-[var(--danger)]">{error}</p>}
               {running ? (
-                <div className={`rounded-xl border border-[var(--rule)] bg-[var(--surface)] p-5 ${finished ? "" : "edge-glow"}`}>
+                <div className={`card p-6 ${finished ? "" : "edge-glow"}`}>
                   <div className="flex items-center gap-3 font-semibold">
                     <RingCheck state={finished ? "done" : "busy"} />
                     <span role="status"><MorphText text={finished ? "Your answers are ready" : "Running your test"} /></span>
                     {!finished && <span className="font-normal text-[var(--muted)]"><Odometer value={`${elapsed}s`} /></span>}
                   </div>
-                  <p className="mt-2 text-sm text-[var(--muted)]">Four models from four companies are answering, names are being masked, and two AI judges from different companies are scoring every answer. This usually takes under a minute.</p>
+                  <p className="mt-3 leading-relaxed text-[var(--muted)]">Four models from four companies are answering, names are being masked, and two AI judges from different companies are scoring every answer. This usually takes under a minute.</p>
                 </div>
               ) : (
                 <div>
-                  <button className="btn btn-primary text-base" disabled={(useOwnKey && !apiKey.trim()) || (!useOwnKey && tasks.length > FREE_MAX)} onClick={run}>
+                  <button className="btn btn-primary btn-lg" disabled={(useOwnKey && !apiKey.trim()) || (!useOwnKey && tasks.length > FREE_MAX)} onClick={run}>
                     Start the blind test
                   </button>
                 </div>
@@ -230,7 +256,7 @@ export function Intake({ mock }: { mock: boolean }) {
           </>
         )}
       </ol>
-      <div ref={endRef} />
+      <div ref={endRef} className="scroll-mb-8" />
     </section>
   );
 }
@@ -254,14 +280,14 @@ function AskYourAI({ prompt }: { prompt: string }) {
   }
 
   return (
-    <div className="rise rounded-xl border border-[var(--rule)] bg-[var(--surface)] p-5">
+    <div className="rise card p-5 sm:p-6">
       <ol className="read list-decimal space-y-1 pl-5">
         <li>Copy this prompt.</li>
         <li>Paste it into the AI you use most, such as ChatGPT, Claude or Gemini.</li>
         <li>Copy its whole reply and paste it below. We'll split it into tasks.</li>
       </ol>
       <label htmlFor="handoff" className="sr-only">Prompt to paste into your AI</label>
-      <textarea id="handoff" ref={box} readOnly value={prompt} rows={6} className="mt-4 w-full resize-y rounded-lg border border-[var(--rule)] p-3 text-sm leading-relaxed text-[var(--muted)]" />
+      <textarea id="handoff" ref={box} readOnly value={prompt} rows={6} className="field mt-4 resize-y leading-relaxed text-[var(--muted)]" />
       <button className="btn btn-primary mt-3" onClick={copy}>
         <CopyIcon done={state === "copied"} /><MorphText text={state === "copied" ? "Prompt copied" : "Copy prompt"} />
       </button>
@@ -271,26 +297,33 @@ function AskYourAI({ prompt }: { prompt: string }) {
   );
 }
 
-function Bot({ children }: { children: React.ReactNode }) {
+/** Where you are in the setup. The current step's pill stretches, as in the voting screen. */
+function StepBar({ step }: { step: Step }) {
+  const now = STEPS.findIndex((s) => s.id === step);
   return (
-    <li className="rise flex gap-3">
-      <span aria-hidden className="mt-1.5 inline-block h-3 w-3 shrink-0 rounded-full border-2 border-[var(--lens)]" />
-      <p className="read max-w-prose">{children}</p>
+    <div className="flex items-center gap-3 text-sm text-[var(--muted)]">
+      <span className="flex gap-1.5" aria-hidden>
+        {STEPS.map((s, i) => <span key={s.id} className="pill" data-current={i === now} style={{ background: i <= now ? "var(--lens)" : "var(--rule)" }} />)}
+      </span>
+      <span>Step {now + 1} of {STEPS.length}: {STEPS[now].label}</span>
+    </div>
+  );
+}
+
+/** A question. The one being answered is large; answered ones step back. */
+function Bot({ id, current, children }: { id: Step; current: boolean; children: React.ReactNode }) {
+  return (
+    <li className="rise">
+      <div id={`q-${id}`} tabIndex={-1} className={`question ${current ? "" : "question-done"}`}>{children}</div>
     </li>
   );
 }
 
-function You({ children, onEdit, onRemove, order = 0 }: { children: React.ReactNode; order?: number; onEdit?: () => void; onRemove?: () => void }) {
+function You({ children, onEdit }: { children: React.ReactNode; onEdit?: () => void }) {
   return (
-    <li className="rise flex justify-end" style={{ "--i": order } as React.CSSProperties}>
-      <div className="max-w-[85%] rounded-2xl rounded-br-md bg-[var(--ink)] px-4 py-3 text-[0.95rem] text-[var(--paper)]">
-        {children}
-        {(onEdit || onRemove) && (
-          <button className="mt-2 block text-xs underline underline-offset-4 opacity-70 hover:opacity-100" onClick={onEdit ?? onRemove}>
-            {onEdit ? "Change" : "Remove"}
-          </button>
-        )}
-      </div>
+    <li className="rise -mt-4 flex items-center justify-between gap-4 rounded-2xl bg-[var(--wash)] py-2 pl-5 pr-4">
+      <span className="min-w-0 py-1.5 font-semibold">{children}</span>
+      {onEdit && <button className="link min-h-11 shrink-0" onClick={onEdit}>Change</button>}
     </li>
   );
 }
