@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { publicView, recordVote, VoteError } from "@/lib/engine/bakeoff";
-import { getRegistry, state, visitorId } from "@/lib/server";
+import { api, getRegistry, state, visitorId } from "@/lib/server";
 
 export const runtime = "nodejs";
 
 const body = z.object({ taskId: z.string().regex(/^t\d+$/), label: z.string().regex(/^[A-D]$/) });
 
-export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+export const POST = api(async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
   const { id } = await params;
   const b = await state.bakeoffs.get(id);
   if (!b) return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -23,4 +23,4 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (err instanceof VoteError) return NextResponse.json({ error: err.message }, { status: 409 });
     throw err;
   }
-}
+});

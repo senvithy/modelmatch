@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { redisBakeoffStore, redisUsageStore, upstashFromEnv, type RedisCommand, type RedisLike } from "./redis";
+import { readJson } from "@/lib/readJson";
 import { checkAndReserve, LIMITS } from "@/lib/engine/guardrails";
 import type { Bakeoff } from "@/lib/engine/bakeoff";
 import { DEFAULT_LINEUP, GRADER_PANEL } from "@/lib/models/registry";
@@ -89,5 +90,27 @@ describe("upstashFromEnv", () => {
     expect(upstashFromEnv({})).toBeNull();
     expect(upstashFromEnv({ UPSTASH_REDIS_REST_URL: "https://x", UPSTASH_REDIS_REST_TOKEN: "t" })).not.toBeNull();
     expect(upstashFromEnv({ KV_REST_API_URL: "https://x", KV_REST_API_TOKEN: "t" })).not.toBeNull();
+  });
+});
+
+describe("finding the database settings", () => {
+  const ok = { KV_REST_API_URL: "https://x", KV_REST_API_TOKEN: "t" };
+
+  it("ignores blank values and accepts a custom prefix", () => {
+    expect(upstashFromEnv({ UPSTASH_REDIS_REST_URL: "", UPSTASH_REDIS_REST_TOKEN: "", ...ok })).not.toBeNull();
+    expect(upstashFromEnv({ STORAGE_KV_REST_API_URL: "https://x", STORAGE_KV_REST_API_TOKEN: "t" })).not.toBeNull();
+  });
+
+  it("never pairs a URL with some other database's token", () => {
+    expect(upstashFromEnv({ A_KV_REST_API_URL: "https://x", B_KV_REST_API_TOKEN: "t" })).toBeNull();
+  });
+});
+
+describe("readJson", () => {
+  it("turns an error page into a readable message", async () => {
+    await expect(readJson(new Response("<!DOCTYPE html>", { status: 500 }))).rejects.toThrow(/server had a problem \(error 500\)/);
+    await expect(readJson(new Response("", { status: 504 }))).rejects.toThrow(/too long/);
+    await expect(readJson(Response.json({ error: "No budget left" }, { status: 429 }))).rejects.toThrow("No budget left");
+    await expect(readJson(Response.json({ id: "a" }))).resolves.toEqual({ id: "a" });
   });
 });

@@ -23,19 +23,25 @@ Create an empty repository on github.com (no README), then run the two `git remo
 2. Before deploying, open **Environment Variables** and add:
    - `OPENROUTER_API_KEY` = your key
    - `DAILY_BUDGET_USD` = `10` (or lower while testing)
-3. Deploy. The first deploy will show an error page saying production needs Redis. That's expected: it refuses to run without real storage.
+3. Deploy. The home page will load, but running a test or opening results will fail until you add the database in the next step. That's expected: it refuses to save results without real storage.
 
 ## 4. Add the database
 
 1. In your Vercel project, open **Storage** (or **Marketplace**) and add **Upstash Redis**. The free tier is enough.
 2. Connect it to the project. Vercel adds `KV_REST_API_URL` and `KV_REST_API_TOKEN` for you.
-3. Redeploy (Deployments → ⋯ → Redeploy).
+3. Redeploy (Deployments → ⋯ → Redeploy). The site can't see the database until you do.
+
+If a test says the database isn't connected, check that both variables are turned on for **Production**, then redeploy.
 
 ## 5. Check it works
 
 1. Open your site, add one or two real tasks and run a test.
 2. Vote, reveal, and copy the results link. Open it in a private window: it should show "not revealed yet" before reveal, and the full results after.
 3. In OpenRouter's Activity page, confirm the spend matches the cost shown at the bottom of the results.
+
+## Updating the site later
+
+On your repository's main page on GitHub, choose **Add file → Upload files**, drag in the changed files or folders, and commit. Files with the same path are replaced, and Vercel redeploys on its own.
 
 ## Things to know
 

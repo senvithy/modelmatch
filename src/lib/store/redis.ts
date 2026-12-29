@@ -19,10 +19,27 @@ export interface RedisLike {
   cmd<T = unknown>(command: RedisCommand): Promise<T>;
 }
 
+/**
+ * Finds a URL and token that belong together. Blank values are skipped, and
+ * names with a prefix are accepted (e.g. STORAGE_KV_REST_API_URL), because
+ * Vercel lets you choose one when you connect the database.
+ */
+function credentials(env: Record<string, string | undefined>) {
+  for (const base of ["UPSTASH_REDIS_REST", "KV_REST_API"]) {
+    const names = Object.keys(env).filter((k) => k === `${base}_URL` || k.endsWith(`_${base}_URL`)).sort((a, b) => a.length - b.length);
+    for (const name of names) {
+      const url = env[name]?.trim();
+      const token = env[name.replace(/_URL$/, "_TOKEN")]?.trim();
+      if (url && token) return { url, token };
+    }
+  }
+  return null;
+}
+
 export function upstashFromEnv(env: Record<string, string | undefined> = process.env): RedisLike | null {
-  const url = env.UPSTASH_REDIS_REST_URL ?? env.KV_REST_API_URL;
-  const token = env.UPSTASH_REDIS_REST_TOKEN ?? env.KV_REST_API_TOKEN;
-  if (!url || !token) return null;
+  const found = credentials(env);
+  if (!found) return null;
+  const { url, token } = found;
   return {
     async cmd<T>(command: RedisCommand) {
       const res = await fetch(url, {

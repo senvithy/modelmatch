@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import { publicView, reveal } from "@/lib/engine/bakeoff";
-import { getRegistry, state, visitorId } from "@/lib/server";
+import { api, getRegistry, state, visitorId } from "@/lib/server";
 
 export const runtime = "nodejs";
 
-export async function POST(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+export const POST = api(async (_req: Request, { params }: { params: Promise<{ id: string }> }) => {
   const { id } = await params;
   const b = await state.bakeoffs.get(id);
   if (!b) return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -12,4 +12,4 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
   const updated = reveal(b);
   await state.bakeoffs.save(updated);
   return NextResponse.json(publicView(updated, await getRegistry()));
-}
+});

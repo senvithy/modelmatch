@@ -58,7 +58,7 @@ Several good tools compare AI models. Each answers a slightly different question
 ```bash
 npm install
 cp .env.example .env.local   # add OPENROUTER_API_KEY to enable free runs
-npm test                     # 37 tests, no API key needed (scripted fake models)
+npm test                     # 48 tests, no API key needed (scripted fake models)
 npm run dev
 ```
 
@@ -81,6 +81,7 @@ curl -X POST localhost:3000/api/bakeoffs -H 'content-type: application/json' \
 | Path | What it is |
 | --- | --- |
 | `src/lib/models/` | Model lineup, live pricing, cost math |
+| `src/lib/intake.ts` | The prompt visitors take to their own AI, and splitting its reply into tasks |
 | `src/lib/engine/runner.ts` | Parallel runs with timeouts, latency and token tracking |
 | `src/lib/engine/blind.ts` | Label shuffling and name masking |
 | `src/lib/engine/grader.ts` | Judge panel and rubric |

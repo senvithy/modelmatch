@@ -9,7 +9,9 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { classifyTask } from "@/lib/engine/classify";
 import { TASK_TYPE_LABELS, type TaskType } from "@/lib/engine/types";
-import { beat, MorphText, Odometer, prefersReducedMotion, RingCheck } from "./Motion";
+import { buildHandoffPrompt, MIN_TASK_CHARS, planAdd, splitTasks } from "@/lib/intake";
+import { readJson } from "@/lib/readJson";
+import { beat, CopyIcon, MorphText, Odometer, prefersReducedMotion, RingCheck } from "./Motion";
 
 const USES: { type: TaskType; label: string; example: string }[] = [
   { type: "writing", label: "Writing emails and docs", example: "Rewrite this email to a client so it's firm but friendly: \"We still haven't received payment for the October invoice and need it by Friday.\"" },
@@ -36,7 +38,11 @@ export function Intake({ mock }: { mock: boolean }) {
   const router = useRouter();
   const [step, setStep] = useState<Step>("uses");
   const [uses, setUses] = useState<TaskType[]>([]);
+  const [otherUse, setOtherUse] = useState("");
   const [tasks, setTasks] = useState<string[]>([]);
+  const [batchStart, setBatchStart] = useState(0); // tasks added together arrive one after another
+  const [notice, setNotice] = useState<string | null>(null);
+  const [askingAI, setAskingAI] = useState(false);
   const [draft, setDraft] = useState("");
   const [volume, setVolume] = useState<number | null>(null);
   const [useOwnKey, setUseOwnKey] = useState(false);
@@ -50,11 +56,17 @@ export function Intake({ mock }: { mock: boolean }) {
   const maxTasks = useOwnKey ? BYOK_MAX : FREE_MAX;
   const suggestions = (uses.length ? USES.filter((u) => uses.includes(u.type)) : USES).filter((u) => !tasks.includes(u.example));
 
+  const useLabels = [...USES.filter((u) => uses.includes(u.type)).map((u) => u.label), ...(otherUse.trim() ? [otherUse.trim()] : [])];
+  const found = splitTasks(draft);
+
   const interacted = useRef(false);
   useEffect(() => {
     // Follow the conversation as it grows, but don't jump on first load.
     if (!interacted.current) { interacted.current = true; return; }
-    endRef.current?.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "nearest" });
+    // If the conversation got shorter and its end is now above the screen, bring it to the middle.
+    const end = endRef.current;
+    const above = end ? end.getBoundingClientRect().top < 160 : false;
+    end?.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: above ? "center" : "nearest" });
   }, [step, tasks.length, running, error]);
   useEffect(() => {
     if (!running || finished) return;
@@ -63,10 +75,13 @@ export function Intake({ mock }: { mock: boolean }) {
   }, [running, finished]);
 
   function addTask(text = draft) {
-    const clean = text.trim();
-    if (clean.length < 10 || tasks.length >= maxTasks) return;
-    setTasks((t) => [...t, clean]);
+    const { add, notice } = planAdd(splitTasks(text), tasks, maxTasks);
+    setNotice(notice);
+    if (!add.length) return; // keep the text so it can be fixed
+    setBatchStart(tasks.length);
+    setTasks([...tasks, ...add]);
     setDraft("");
+    setAskingAI(false);
   }
 
   async function run() {
@@ -80,8 +95,7 @@ export function Intake({ mock }: { mock: boolean }) {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ tasks: tasks.map((prompt) => ({ prompt })), tasksPerMonth: volume ?? 100, ...(useOwnKey && apiKey ? { apiKey: apiKey.trim() } : {}) }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "The test couldn't start.");
+      const data = await readJson(res);
       setFinished(true);
       await beat(800); // let the ring close into a check
       router.push(`/b/${data.id}`);
@@ -94,7 +108,7 @@ export function Intake({ mock }: { mock: boolean }) {
   return (
     <section className="mx-auto mt-14 max-w-2xl" aria-label="Set up your test">
       <ol className="flex flex-col gap-6">
-        <Bot>What do you mostly use AI for? Pick any that fit.</Bot>
+        <Bot>What do you mostly use AI for? Pick any that fit, or type your own.</Bot>
         {step === "uses" ? (
           <li className="flex flex-col gap-4">
             <div className="flex flex-wrap gap-2">
@@ -104,23 +118,35 @@ export function Intake({ mock }: { mock: boolean }) {
                 </button>
               ))}
             </div>
-            <div><button className="btn btn-primary" onClick={() => setStep("tasks")}>{uses.length ? "Next" : "Skip"}</button></div>
+            <div>
+              <label htmlFor="other-use" className="block text-sm text-[var(--muted)]">Something else</label>
+              <input
+                id="other-use"
+                value={otherUse}
+                onChange={(e) => setOtherUse(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) setStep("tasks"); }}
+                placeholder="e.g. planning lessons for my grade 4 class"
+                maxLength={120}
+                className="read mt-1.5 w-full rounded-xl border border-[var(--rule)] px-4 py-2.5 text-base"
+              />
+            </div>
+            <div><button className="btn btn-primary" onClick={() => setStep("tasks")}><MorphText text={useLabels.length ? "Next" : "Skip"} /></button></div>
           </li>
         ) : (
-          <You onEdit={() => setStep("uses")}>{uses.length ? USES.filter((u) => uses.includes(u.type)).map((u) => u.label).join(", ") : "A bit of everything"}</You>
+          <You onEdit={() => setStep("uses")}><span className="break-words">{useLabels.length ? useLabels.join(", ") : "A bit of everything"}</span></You>
         )}
 
         {step !== "uses" && (
           <Bot>
-            Now paste real things you've asked an AI to do recently. Real tasks give a real answer, so use your own wording.
+            Now paste real things you've asked an AI to do recently, in your own wording. Or let the AI you already use pick them for you.
             <span className="mt-1 block text-[0.95rem] text-[var(--muted)]">Up to {maxTasks} tasks. Leave out anything private: your tasks are sent to the AI providers to be answered.</span>
           </Bot>
         )}
 
         {tasks.map((t, i) => (
-          <You key={i} onRemove={step === "tasks" ? () => setTasks((ts) => ts.filter((_, k) => k !== i)) : undefined}>
+          <You key={i} order={Math.max(0, i - batchStart)} onRemove={step === "tasks" ? () => { setTasks((ts) => ts.filter((_, k) => k !== i)); setNotice(null); } : undefined}>
             <span className="line-clamp-4 whitespace-pre-wrap">{t}</span>
-            <span className="mt-2 block text-xs text-[var(--muted)]">Looks like: {TASK_TYPE_LABELS[classifyTask(t)].toLowerCase()}</span>
+            <span className="mt-2 block text-xs opacity-70">Looks like: {TASK_TYPE_LABELS[classifyTask(t)].toLowerCase()}</span>
           </You>
         ))}
 
@@ -128,20 +154,24 @@ export function Intake({ mock }: { mock: boolean }) {
           <li className="flex flex-col gap-3">
             {tasks.length < maxTasks ? (
               <>
-                <label htmlFor="task" className="sr-only">Task {tasks.length + 1}</label>
+                <div className="flex flex-wrap gap-2">
+                  <button className="chip" aria-pressed={!askingAI} onClick={() => setAskingAI(false)}>Paste my own</button>
+                  <button className="chip" aria-pressed={askingAI} aria-expanded={askingAI} onClick={() => setAskingAI(true)}>Ask my AI for them</button>
+                </div>
+                {askingAI && <AskYourAI prompt={buildHandoffPrompt({ uses: useLabels, count: Math.min(5, maxTasks - tasks.length) })} />}
+                <label htmlFor="task" className="sr-only">{askingAI ? "Your AI's reply" : `Task ${tasks.length + 1}`}</label>
                 <textarea
                   id="task"
                   rows={4}
                   value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
+                  onChange={(e) => { setDraft(e.target.value); setNotice(null); }}
                   onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) addTask(); }}
-                  placeholder={tasks.length ? "Another task…" : "e.g. Rewrite this paragraph so it sounds less formal: …"}
+                  placeholder={askingAI ? "Paste your AI's whole reply here…" : tasks.length ? "Another task…" : "e.g. Rewrite this paragraph so it sounds less formal: …"}
                   className="read w-full resize-y rounded-xl border border-[var(--rule)] p-4 text-base"
-                  maxLength={6000}
                 />
                 <div className="flex flex-wrap items-center gap-2">
-                  <button className="btn btn-quiet" disabled={draft.trim().length < 10} onClick={() => addTask()}>Add task</button>
-                  {suggestions[0] && (
+                  <button className="btn btn-quiet" disabled={draft.trim().length < MIN_TASK_CHARS} onClick={() => addTask()}><MorphText text={found.length > 1 ? `Add ${found.length} tasks` : "Add task"} /></button>
+                  {!askingAI && suggestions[0] && (
                     <button className="text-sm text-[var(--muted)] underline underline-offset-4 hover:text-[var(--ink)]" onClick={() => addTask(suggestions[0].example)}>
                       Out of ideas? Add an example {suggestions[0].label.toLowerCase()} task
                     </button>
@@ -151,7 +181,8 @@ export function Intake({ mock }: { mock: boolean }) {
             ) : (
               <p className="text-sm text-[var(--muted)]">That's the maximum of {maxTasks}{useOwnKey ? "" : " for a free test. With your own key you can test up to 30"}.</p>
             )}
-            {tasks.length > 0 && <div><button className="btn btn-primary" onClick={() => setStep("volume")}>Done adding tasks</button></div>}
+            {notice && <p role="status" className="text-sm text-[var(--danger)]">{notice}</p>}
+            {tasks.length > 0 && <div><button className="btn btn-primary" onClick={() => { setNotice(null); setStep("volume"); }}>Done adding tasks</button></div>}
           </li>
         )}
 
@@ -204,6 +235,42 @@ export function Intake({ mock }: { mock: boolean }) {
   );
 }
 
+/** The prompt a visitor takes to their own AI, with the way back. */
+function AskYourAI({ prompt }: { prompt: string }) {
+  const [state, setState] = useState<"idle" | "copied" | "manual">("idle");
+  const box = useRef<HTMLTextAreaElement>(null);
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(prompt);
+      setState("copied");
+      setTimeout(() => setState((s) => (s === "copied" ? "idle" : s)), 2500);
+    } catch {
+      // Some in-app browsers block copying: select it so one tap finishes the job.
+      box.current?.focus();
+      box.current?.select();
+      setState("manual");
+    }
+  }
+
+  return (
+    <div className="rise rounded-xl border border-[var(--rule)] bg-[var(--surface)] p-5">
+      <ol className="read list-decimal space-y-1 pl-5">
+        <li>Copy this prompt.</li>
+        <li>Paste it into the AI you use most, such as ChatGPT, Claude or Gemini.</li>
+        <li>Copy its whole reply and paste it below. We'll split it into tasks.</li>
+      </ol>
+      <label htmlFor="handoff" className="sr-only">Prompt to paste into your AI</label>
+      <textarea id="handoff" ref={box} readOnly value={prompt} rows={6} className="mt-4 w-full resize-y rounded-lg border border-[var(--rule)] p-3 text-sm leading-relaxed text-[var(--muted)]" />
+      <button className="btn btn-primary mt-3" onClick={copy}>
+        <CopyIcon done={state === "copied"} /><MorphText text={state === "copied" ? "Prompt copied" : "Copy prompt"} />
+      </button>
+      {state === "manual" && <p role="status" className="mt-2 text-sm text-[var(--muted)]">Your browser blocked copying. The prompt is selected, so copy it from there.</p>}
+      <p className="mt-3 text-sm text-[var(--muted)]">Works best with an AI that remembers your past chats. Check the tasks for anything private before you start the test.</p>
+    </div>
+  );
+}
+
 function Bot({ children }: { children: React.ReactNode }) {
   return (
     <li className="rise flex gap-3">
@@ -213,9 +280,9 @@ function Bot({ children }: { children: React.ReactNode }) {
   );
 }
 
-function You({ children, onEdit, onRemove }: { children: React.ReactNode; onEdit?: () => void; onRemove?: () => void }) {
+function You({ children, onEdit, onRemove, order = 0 }: { children: React.ReactNode; order?: number; onEdit?: () => void; onRemove?: () => void }) {
   return (
-    <li className="rise flex justify-end">
+    <li className="rise flex justify-end" style={{ "--i": order } as React.CSSProperties}>
       <div className="max-w-[85%] rounded-2xl rounded-br-md bg-[var(--ink)] px-4 py-3 text-[0.95rem] text-[var(--paper)]">
         {children}
         {(onEdit || onRemove) && (

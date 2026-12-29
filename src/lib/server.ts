@@ -10,12 +10,34 @@ import { redisBakeoffStore, redisUsageStore, upstashFromEnv } from "@/lib/store/
 /**
  * Storage: Redis when its env vars are set (production), memory otherwise
  * (local dev). Kept on globalThis so dev hot-reloads don't wipe it.
- * A production deployment refuses to start on memory, because results and
+ * A production deployment refuses to run tests on memory, because results and
  * spend caps would silently reset on every cold start.
  */
 const redis = upstashFromEnv();
-if (!redis && process.env.VERCEL_ENV === "production" && process.env.NEXT_PHASE !== "phase-production-build") {
-  throw new Error("Production needs Redis: add an Upstash database (UPSTASH_REDIS_REST_URL / _TOKEN or KV_REST_API_URL / _TOKEN).");
+const storageMissing = !redis && process.env.VERCEL_ENV === "production";
+
+/**
+ * Wraps every API route so the browser always gets JSON it can show.
+ * The details go to the server log, never to the visitor.
+ */
+export function api<A extends unknown[]>(handler: (...args: A) => Promise<Response>) {
+  return async (...args: A): Promise<Response> => {
+    if (storageMissing) {
+      console.error("[setup] Production needs Redis. Connect an Upstash database (UPSTASH_REDIS_REST_URL / _TOKEN or KV_REST_API_URL / _TOKEN), then redeploy.");
+      return Response.json({ error: "This site isn't finished being set up: its database isn't connected yet.", code: "storage_missing" }, { status: 503 });
+    }
+    try {
+      return await handler(...args);
+    } catch (err) {
+      console.error("[api] unexpected error:", err);
+      return Response.json({ error: "Something went wrong on our side. Please try again in a minute.", code: "server_error" }, { status: 500 });
+    }
+  };
+}
+
+/** Pages can't return JSON, so they fail into app/b/[id]/error.tsx instead. */
+export function requireStorage() {
+  if (storageMissing) throw new Error("Production needs Redis. Connect an Upstash database, then redeploy.");
 }
 const g = globalThis as unknown as {
   __mm?: { bakeoffs: BakeoffStore; usage: UsageStore; registry: ModelInfo[]; syncedAt: number; missing: string[] };

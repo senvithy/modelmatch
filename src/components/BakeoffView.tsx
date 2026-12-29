@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type { publicView } from "@/lib/engine/bakeoff";
 import { TASK_TYPE_LABELS } from "@/lib/engine/types";
+import { readJson } from "@/lib/readJson";
 import { AnswerText } from "./AnswerText";
 import { beat, flyInArc, MorphText, RingCheck, scrollToTop } from "./Motion";
 import { Report } from "./Report";
@@ -27,9 +28,7 @@ export function BakeoffView({ initial, isOwner }: { initial: View; isOwner: bool
     setError(null);
     try {
       const res = await fetch(`/api/bakeoffs/${view.id}/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Something went wrong.");
-      return data as View;
+      return (await readJson(res)) as View;
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong.");
       return null;

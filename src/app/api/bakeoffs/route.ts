@@ -6,7 +6,7 @@ import { openRouterClient } from "@/lib/engine/llm";
 import { isMockMode, mockClient } from "@/lib/engine/mock";
 import { TASK_TYPES } from "@/lib/engine/types";
 import { DEFAULT_LINEUP, GRADER_PANEL } from "@/lib/models/registry";
-import { clientIp, getRegistry, state, visitorId } from "@/lib/server";
+import { api, clientIp, getRegistry, state, visitorId } from "@/lib/server";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -18,7 +18,7 @@ const body = z.object({
   apiKey: z.string().regex(/^sk-or-[\w-]{20,}$/, "That doesn't look like an OpenRouter key").optional(),
 });
 
-export async function POST(req: Request) {
+export const POST = api(async (req: Request) => {
   const parsed = body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid request" }, { status: 400 });
   const { tasks, tasksPerMonth, apiKey } = parsed.data;
@@ -64,4 +64,4 @@ export async function POST(req: Request) {
   } finally {
     await reservation.settle(actual);
   }
-}
+});

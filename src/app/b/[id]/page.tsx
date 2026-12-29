@@ -3,12 +3,13 @@ import { BakeoffView } from "@/components/BakeoffView";
 import { MockBanner, SiteHeader } from "@/components/Chrome";
 import { publicView } from "@/lib/engine/bakeoff";
 import { isMockMode } from "@/lib/engine/mock";
-import { getRegistry, state } from "@/lib/server";
+import { getRegistry, requireStorage, state } from "@/lib/server";
 import { cookies } from "next/headers";
 
 export const dynamic = "force-dynamic";
 
 export default async function BakeoffPage({ params }: { params: Promise<{ id: string }> }) {
+  requireStorage();
   const { id } = await params;
   const b = await state.bakeoffs.get(id);
   if (!b) notFound();
