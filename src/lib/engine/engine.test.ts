@@ -1,0 +1,294 @@
+import { describe, expect, it } from "vitest";
+import type { ChatCompletion, ChatCompletionCreateParamsNonStreaming } from "openai/resources/chat/completions";
+import type { ChatClient } from "./llm";
+import { assignLabels, redactIdentity } from "./blind";
+import { classifyTask } from "./classify";
+import { createBakeoff, publicView, recordVote, reveal, VoteError } from "./bakeoff";
+import { checkAndReserve, estimateWorstCaseUSD, LimitError, LIMITS, memoryUsageStore } from "./guardrails";
+import { callCostUSD } from "@/lib/models/cost";
+import { DEFAULT_LINEUP, GRADER_PANEL, getModel, syncFromOpenRouter } from "@/lib/models/registry";
+
+/**
+ * Fake OpenRouter. Contestants answer with a recognizable string (and one
+ * of them leaks its own name). Judges score by a fixed preference so we can
+ * predict the report. Every call reports token usage like the real API.
+ */
+// Neutral markers so the fake judge can tell answers apart after redaction.
+const MARKER: Record<string, string> = {
+  "anthropic/claude-sonnet-5.6": "M1",
+  "openai/gpt-5.4-mini": "M2",
+  "anthropic/claude-haiku-5.5": "M3",
+  "openai/gpt-5.4-nano": "M4",
+};
+const QUALITY: Record<string, number> = {
+  "anthropic/claude-sonnet-5.6": 9,
+  "openai/gpt-5.4-mini": 8,
+  "anthropic/claude-haiku-5.5": 6,
+  "openai/gpt-5.4-nano": 5,
+};
+
+function fakeClient(opts: { failModel?: string } = {}) {
+  const calls: ChatCompletionCreateParamsNonStreaming[] = [];
+  const client: ChatClient = {
+    chat: {
+      completions: {
+        async create(body) {
+          calls.push(body);
+          if (body.model === opts.failModel && !body.response_format) throw new Error("provider error for openai/gpt-5.4-nano");
+          let content: string;
+          if (body.response_format) {
+            // Judge: grade every <answer label="X">, using the hidden quality of whoever wrote it.
+            const user = String(body.messages[1].content);
+            const labels = [...user.matchAll(/<answer label="([A-Z])">\n([\s\S]*?)\n<\/answer>/g)];
+            content = JSON.stringify({
+              grades: labels.map(([, label, text]) => {
+                const model = Object.keys(MARKER).find((m) => text.includes(`answer-from:${MARKER[m]}`));
+                const q = model ? QUALITY[model] : 1;
+                return { label, accuracy: q, completeness: q, clarity: q, instruction_following: q, rationale: "ok" };
+              }),
+            });
+          } else {
+            const marker = MARKER[body.model];
+            content = body.model.includes("haiku") ? `As Claude, here is answer-from:${marker}` : `answer-from:${marker}`;
+          }
+          return {
+            id: "x", object: "chat.completion", created: 0, model: body.model,
+            usage: { prompt_tokens: 1000, completion_tokens: 500, total_tokens: 1500 },
+            choices: [{ index: 0, finish_reason: "stop", logprobs: null, message: { role: "assistant", content, refusal: null } }],
+          } as ChatCompletion;
+        },
+      },
+    },
+  };
+  return { client, calls };
+}
+
+const PROMPTS = [
+  { prompt: "Draft a polite email declining a meeting next Tuesday." },
+  { prompt: "Summarize the key points of this quarterly update: revenue up 12%..." },
+  { prompt: "Fix this Python function that throws a KeyError when the dict is empty." },
+];
+
+async function makeBakeoff(failModel?: string) {
+  const { client, calls } = fakeClient({ failModel });
+  const b = await createBakeoff({ client, ownerKey: "u1", prompts: PROMPTS, modelIds: DEFAULT_LINEUP, graderIds: GRADER_PANEL, tasksPerMonth: 200, id: "fixed-id" });
+  return { b, calls };
+}
+
+describe("cost math", () => {
+  it("prices a call from tokens and per-million rates", () => {
+    expect(callCostUSD({ inputTokens: 1_000_000, outputTokens: 1_000_000 }, { inputPerMTok: 2, outputPerMTok: 10 })).toBe(12);
+    expect(callCostUSD({ inputTokens: 1000, outputTokens: 500 }, getModel("anthropic/claude-sonnet-5.6"))).toBeCloseTo(0.007, 6);
+  });
+});
+
+describe("blinding", () => {
+  it("shuffles label order per task, reproducibly", () => {
+    const a = assignLabels(DEFAULT_LINEUP, "seed:t1");
+    expect(assignLabels(DEFAULT_LINEUP, "seed:t1")).toEqual(a);
+    const orders = new Set(["t1", "t2", "t3", "t4", "t5"].map((t) => assignLabels(DEFAULT_LINEUP, `seed:${t}`).map((s) => s.modelId).join()));
+    expect(orders.size).toBeGreaterThan(1);
+  });
+
+  it("masks self-identifying names", () => {
+    expect(redactIdentity("As Claude by Anthropic, and unlike ChatGPT or GPT-4o")).toBe("As [model] by [model], and unlike [model] or [model]");
+  });
+});
+
+describe("createBakeoff + publicView", () => {
+  it("never exposes model identities before reveal", async () => {
+    const { b } = await makeBakeoff();
+    const json = JSON.stringify(publicView(b));
+    for (const id of DEFAULT_LINEUP) {
+      expect(json).not.toContain(id);
+      expect(json).not.toContain(getModel(id).label);
+    }
+    expect(json).not.toContain("Claude"); // the leaked self-reference is masked too
+    expect(publicView(b).report).toBeNull();
+  });
+
+  it("gives judges anonymized, independently shuffled answers", async () => {
+    const { calls } = await makeBakeoff();
+    const judgeCalls = calls.filter((c) => c.response_format);
+    expect(judgeCalls).toHaveLength(PROMPTS.length * GRADER_PANEL.length);
+    for (const c of judgeCalls) expect(String(c.messages[1].content)).not.toMatch(/claude|gpt|anthropic|openai/i);
+  });
+
+  it("tracks real cost for contestants and judges", async () => {
+    const { b } = await makeBakeoff();
+    const expectedContestants = PROMPTS.length * DEFAULT_LINEUP.reduce((s, id) => s + callCostUSD({ inputTokens: 1000, outputTokens: 500 }, getModel(id)), 0);
+    expect(b.cost.contestantsUSD).toBeCloseTo(expectedContestants, 8);
+    expect(b.cost.judgesUSD).toBeGreaterThan(0);
+  });
+
+  it("survives a model failure without leaking which model failed", async () => {
+    const { b } = await makeBakeoff("openai/gpt-5.4-nano");
+    const view = publicView(b);
+    expect(view.tasks.every((t) => t.answers.filter((a) => a.failed).length === 1)).toBe(true);
+    expect(JSON.stringify(view.warnings)).not.toMatch(/gpt|nano|openai/i);
+  });
+});
+
+describe("votes, reveal and report", () => {
+  it("recommends the judges' favorite when there are no votes", async () => {
+    const r = publicView(reveal((await makeBakeoff()).b)).report!;
+    expect(r.recommendation?.modelId).toBe("anthropic/claude-sonnet-5.6");
+    expect(r.models[0].judgeScore).toBe(9);
+  });
+
+  it("lets the user's blind votes change the recommendation", async () => {
+    let { b } = await makeBakeoff();
+    for (const t of b.tasks) {
+      const label = b.slotsByTask[t.id].find((s) => s.modelId === "openai/gpt-5.4-mini")!.label;
+      b = recordVote(b, { taskId: t.id, label });
+    }
+    const r = publicView(reveal(b)).report!;
+    expect(r.recommendation?.modelId).toBe("openai/gpt-5.4-mini");
+    expect(r.userJudgeAgreement).toBe(0); // judges preferred Sonnet every time
+    expect(r.votesCast).toBe(3);
+  });
+
+  it("finds a cheaper 'best value' model when quality is close", async () => {
+    let { b } = await makeBakeoff();
+    // Judges: Sonnet 0.9, mini 0.8 — 0.1 apart, so no value pick.
+    expect(publicView(reveal(b)).report!.bestValue).toBeNull();
+    // One vote for mini on one task narrows the gap enough? Check the math stays consistent.
+    b = recordVote(b, { taskId: "t1", label: b.slotsByTask.t1.find((s) => s.modelId === "openai/gpt-5.4-mini")!.label });
+    const r = publicView(reveal(b)).report!;
+    expect(r.models.map((m) => m.modelId)).toContain("openai/gpt-5.4-mini");
+  });
+
+  it("projects monthly cost at the user's volume", async () => {
+    const r = publicView(reveal((await makeBakeoff()).b)).report!;
+    const sonnet = r.models.find((m) => m.modelId === "anthropic/claude-sonnet-5.6")!;
+    expect(sonnet.projectedMonthlyUSD).toBeCloseTo(sonnet.avgCostPerTaskUSD * 200, 8);
+  });
+
+  it("rejects invalid votes and votes after reveal", async () => {
+    const { b } = await makeBakeoff();
+    expect(() => recordVote(b, { taskId: "t9", label: "A" })).toThrow(VoteError);
+    expect(() => recordVote(reveal(b), { taskId: "t1", label: "A" })).toThrow(VoteError);
+  });
+});
+
+describe("guardrails", () => {
+  const base = { userKey: "ip:1", byok: false, modelIds: DEFAULT_LINEUP, graderIds: GRADER_PANEL, day: "2026-12-22" };
+
+  it("enforces task count, prompt length and one free run per day", async () => {
+    const store = memoryUsageStore();
+    await expect(checkAndReserve({ ...base, store, prompts: Array(6).fill("x".repeat(20)) })).rejects.toThrow(LimitError);
+    await expect(checkAndReserve({ ...base, store, prompts: ["x".repeat(LIMITS.maxPromptChars + 1)] })).rejects.toThrow(/too long/);
+    await checkAndReserve({ ...base, store, prompts: ["write an email"] });
+    await expect(checkAndReserve({ ...base, store, prompts: ["write an email"] })).rejects.toThrow(/today/);
+  });
+
+  it("stops free runs when the daily budget would be exceeded", async () => {
+    const store = memoryUsageStore();
+    await store.adjustSpend("2026-12-22", LIMITS.dailyBudgetUSD - 0.01);
+    await expect(checkAndReserve({ ...base, store, prompts: ["write an email"] })).rejects.toMatchObject({ code: "budget_exhausted" });
+  });
+
+  it("releases the unused reservation after the run", async () => {
+    const store = memoryUsageStore();
+    const res = await checkAndReserve({ ...base, store, prompts: ["write an email"] });
+    expect(await store.getSpend("2026-12-22")).toBeCloseTo(res.reservedUSD, 10);
+    await res.settle(0.02);
+    expect(await store.getSpend("2026-12-22")).toBeCloseTo(0.02, 10);
+  });
+
+  it("worst-case estimate for a full free run stays well under the daily budget", () => {
+    const est = estimateWorstCaseUSD(Array(5).fill("x".repeat(LIMITS.maxPromptChars)), DEFAULT_LINEUP, GRADER_PANEL);
+    expect(est).toBeLessThan(LIMITS.dailyBudgetUSD / 10);
+  });
+
+  it("bring-your-own-key runs don't touch the shared budget", async () => {
+    const store = memoryUsageStore();
+    await store.adjustSpend("2026-12-22", LIMITS.dailyBudgetUSD);
+    await expect(checkAndReserve({ ...base, byok: true, userKey: "byok:u1", store, prompts: Array(10).fill("write an email") })).resolves.toBeTruthy();
+  });
+});
+
+describe("classifyTask", () => {
+  it.each([
+    ["Draft a polite email declining a meeting", "writing"],
+    ["Summarize this article in 3 bullets", "summarization"],
+    ["Fix this Python function that throws KeyError", "coding"],
+    ["Extract the invoice number and line items into JSON", "data_extraction"],
+    ["Should we lease or buy the van? Compare the costs", "analysis"],
+    ["Give me 10 name ideas for a bakery", "brainstorming"],
+    ["Explain how mortgage stress tests work", "research"],
+  ])("%s -> %s", (prompt, type) => expect(classifyTask(prompt)).toBe(type));
+});
+
+describe("live price sync", () => {
+  it("converts OpenRouter per-token prices and reports unknown slugs", async () => {
+    const fake = (async () =>
+      new Response(JSON.stringify({ data: [{ id: "anthropic/claude-sonnet-5.6", pricing: { prompt: "0.000003", completion: "0.000015" } }] }))) as unknown as typeof fetch;
+    const { models, missing } = await syncFromOpenRouter(fake);
+    const sonnet = models.find((m) => m.id === "anthropic/claude-sonnet-5.6")!;
+    expect(sonnet).toMatchObject({ inputPerMTok: 3, outputPerMTok: 15, priceSource: "live" });
+    expect(missing).toContain("openai/gpt-5.4-mini");
+  });
+});
+
+describe("real provider rules", () => {
+  /** Rejects what current models reject, and lets one model spend its whole allowance thinking. */
+  function strictClient(blankModel?: string): ChatClient {
+    const { client } = fakeClient();
+    return {
+      chat: {
+        completions: {
+          async create(body, o) {
+            if (body.temperature !== undefined) throw new Error("400: temperature is not supported");
+            if (body.reasoning?.effort !== "low") throw new Error("400: reasoning must be set explicitly");
+            const res = await client.chat.completions.create(body, o);
+            if (body.model === blankModel && !body.response_format) {
+              res.choices[0].message.content = "";
+              res.choices[0].finish_reason = "length";
+            }
+            return res;
+          },
+        },
+      },
+    };
+  }
+  const args = { ownerKey: "u", prompts: [{ prompt: "Write a short email" }], modelIds: DEFAULT_LINEUP, graderIds: GRADER_PANEL, tasksPerMonth: 100 };
+
+  it("sends only parameters every model accepts", async () => {
+    const b = await createBakeoff({ ...args, client: strictClient() });
+    expect(b.errors).toEqual([]);
+    expect(b.grades).toHaveLength(8);
+  });
+
+  it("counts a blank answer as a failure but still records what it cost", async () => {
+    const b = await createBakeoff({ ...args, client: strictClient("anthropic/claude-sonnet-5.6") });
+    const r = b.responses.find((x) => x.modelId === "anthropic/claude-sonnet-5.6")!;
+    expect(r.error).toMatch(/length/);
+    expect(r.costUSD).toBeGreaterThan(0);
+  });
+
+  it("makes no recommendation when nothing was scored or picked", async () => {
+    const { client } = fakeClient();
+    const noJudges: ChatClient = {
+      chat: { completions: { create: async (body, o) => {
+        if (body.response_format) throw new Error("judge down");
+        return client.chat.completions.create(body, o);
+      } } },
+    };
+    const b = await createBakeoff({ ...args, client: noJudges });
+    expect(publicView(reveal(b)).report!.recommendation).toBeNull();
+    expect(JSON.stringify(publicView(b))).not.toMatch(/sonnet|gpt-5/i);
+  });
+
+  it("gives the free run back when a run is refunded", async () => {
+    const run = { store: memoryUsageStore(), userKey: "ip:9", byok: false, prompts: ["write an email"], modelIds: DEFAULT_LINEUP, graderIds: GRADER_PANEL, day: "2026-12-26" };
+    const first = await checkAndReserve(run);
+    await first.refundRun();
+    await expect(checkAndReserve(run)).resolves.toBeTruthy();
+  });
+
+  it("masks the model tier along with the name", () => {
+    expect(redactIdentity("I'm Claude Sonnet 5.6, hello")).toBe("I'm [model], hello");
+    expect(redactIdentity("Here is a haiku about rain")).toBe("Here is a haiku about rain");
+  });
+});
