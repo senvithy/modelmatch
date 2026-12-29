@@ -1,6 +1,6 @@
 # ModelMatch
 
-**Which AI is best at *your* work?** Paste a few real tasks. ModelMatch runs them through several top models, shows you the answers side by side with the names hidden, has a panel of AI judges score them, and tells you which model fits you best, with real cost and speed.
+**Which AI is best at *your* work?** Paste a few real tasks. ModelMatch runs them through one model each from Anthropic, OpenAI, Google and xAI (now called SpaceXSI), shows you the answers side by side with the names hidden, has a panel of AI judges score them, and tells you which model fits you best, with real cost and speed.
 
 > Status: ready to deploy. See [DEPLOY.md](DEPLOY.md).
 
@@ -16,12 +16,24 @@ your tasks ─► classify (writing, coding, analysis…)
            ─► reveal + report                      (best model, best value, by task type, monthly cost)
 ```
 
+### Which models it tests
+
+| Company | Model | Price per million tokens (in / out) |
+| --- | --- | --- |
+| Anthropic | Claude Sonnet 5.6 | $2 / $10 |
+| OpenAI | GPT-5.4 mini | $0.75 / $4.50 |
+| Google | Gemini Helium | $1.50 / $7.50 |
+| xAI (now SpaceXSI) | Grok 4.7 | $2 / $6 |
+
+These are list prices checked in December 2026; the app uses live ones. Perplexity isn't included because it is a web-search product, so it wouldn't be a like-for-like comparison.
+
 ### Evaluation design choices
 
 | Problem | What ModelMatch does |
 | --- | --- |
 | Judges favor their own model family | Two judges from different families, scores averaged, disagreement reported |
 | Judges favor whichever answer comes first | Each judge sees its own random order |
+| Two of the four companies have no judge | Known limit: the judges are a Claude and a GPT model, so own-family preference could help those two but not Gemini or Grok. Your vote is half the score, and every judge score is shown |
 | Models name themselves | Identifying names are masked for users and judges |
 | Judges reward long answers | Rubric explicitly tells them not to |
 | "Best on a benchmark" isn't "best for me" | Your blind vote counts 50% of each task's score |
@@ -58,7 +70,7 @@ Several good tools compare AI models. Each answers a slightly different question
 ```bash
 npm install
 cp .env.example .env.local   # add OPENROUTER_API_KEY to enable free runs
-npm test                     # 48 tests, no API key needed (scripted fake models)
+npm test                     # 51 tests, no API key needed (scripted fake models)
 npm run dev
 ```
 

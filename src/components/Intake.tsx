@@ -199,7 +199,7 @@ export function Intake({ mock }: { mock: boolean }) {
         {step === "run" && (
           <>
             <Bot>
-              Ready. {tasks.length} {tasks.length === 1 ? "task goes" : "tasks go"} to 4 AI models. You'll see their answers with the names hidden and pick the better one each time. Then we reveal who wrote what.
+              Ready. {tasks.length} {tasks.length === 1 ? "task goes" : "tasks go"} to Claude, GPT, Gemini and Grok. You'll see their answers with the names hidden and pick the best one each time. Then we reveal who wrote what.
             </Bot>
             <li className="flex flex-col gap-4">
               {!mock && (
@@ -217,7 +217,7 @@ export function Intake({ mock }: { mock: boolean }) {
                     <span role="status"><MorphText text={finished ? "Your answers are ready" : "Running your test"} /></span>
                     {!finished && <span className="font-normal text-[var(--muted)]"><Odometer value={`${elapsed}s`} /></span>}
                   </div>
-                  <p className="mt-2 text-sm text-[var(--muted)]">Four models are answering, names are being masked, and two AI judges from different companies are scoring every answer. This usually takes under a minute.</p>
+                  <p className="mt-2 text-sm text-[var(--muted)]">Four models from four companies are answering, names are being masked, and two AI judges from different companies are scoring every answer. This usually takes under a minute.</p>
                 </div>
               ) : (
                 <div>

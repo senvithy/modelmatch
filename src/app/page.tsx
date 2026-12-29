@@ -15,7 +15,7 @@ export default function Home() {
         <div className="mx-auto mt-8 max-w-2xl">
           <EyeChart />
           <p className="read mx-auto mt-8 max-w-[34rem] text-center text-[var(--muted)]">
-            Give four AI models the same tasks you actually do. Read their answers with the names hidden and pick the best one each time. Then see who wrote what, and what each would cost you.
+            Give Claude, GPT, Gemini and Grok the same tasks you actually do. Read their answers with the names hidden and pick the best one each time. Then see who wrote what, and what each would cost you.
           </p>
         </div>
         <Intake mock={mock} />
@@ -27,7 +27,7 @@ export default function Home() {
 
 const FAIRNESS: [string, string][] = [
   ["Names are hidden", "Answers are labeled A to D, reshuffled for every task. If a model mentions its own name, it's masked."],
-  ["Two judges, two companies", "An Anthropic model and an OpenAI model each score every answer, so neither can quietly favor its own family. When they disagree, you'll see it."],
+  ["Two judges, two companies", "An Anthropic model and an OpenAI model each score every answer, so no one company decides alone. Gemini and Grok don't have a judge from their own company, which is one more reason your pick counts for half."],
   ["Order doesn't matter", "Each judge sees the answers in a different random order, because AI judges tend to favor whatever comes first."],
   ["Longer isn't better", "Judges are told not to reward length. A short answer that does the job wins."],
   ["Your taste counts", "Your blind pick is half of each task's score. The question is what's best for you, not what wins a benchmark."],
