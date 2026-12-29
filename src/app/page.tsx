@@ -15,7 +15,7 @@ export default function Home() {
         <div className="mx-auto mt-8 max-w-2xl">
           <EyeChart />
           <p className="read mx-auto mt-8 max-w-[34rem] text-center text-[var(--muted)]">
-            Give four AI models the same tasks you actually do. Read their answers with the names hidden and pick the better one, like at the eye doctor. Then see who wrote what, and what each would cost you.
+            Give four AI models the same tasks you actually do. Read their answers with the names hidden and pick the best one each time. Then see who wrote what, and what each would cost you.
           </p>
         </div>
         <Intake mock={mock} />
