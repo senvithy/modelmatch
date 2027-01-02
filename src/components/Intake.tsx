@@ -243,7 +243,7 @@ export function Intake({ mock, onStart }: { mock: boolean; onStart: () => void }
                     <span role="status"><MorphText text={finished ? "Your answers are ready" : "Running your test"} /></span>
                     {!finished && <span className="font-normal text-[var(--muted)]"><Odometer value={`${elapsed}s`} /></span>}
                   </div>
-                  <p className="mt-3 leading-relaxed text-[var(--muted)]">Four models from four companies are answering, names are being masked, and two AI judges from different companies are scoring every answer. This usually takes under a minute.</p>
+                  <p className="mt-3 leading-relaxed text-[var(--muted)]">Four models from four companies are answering, names are being masked, and two AI judges from different companies are scoring every answer. This can take up to three minutes, so keep this page open.</p>
                 </div>
               ) : (
                 <div>

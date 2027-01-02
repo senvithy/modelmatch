@@ -62,7 +62,7 @@ export async function createBakeoff(args: {
   // Tasks run concurrently; within each task, models run concurrently too.
   const perTask = await Promise.all(
     tasks.map(async (task) => {
-      const responses = await runTask(args.client, task, args.modelIds, { maxOutputTokens: LIMITS.maxOutputTokens, timeoutMs: args.timeoutMs ?? 60_000, registry: args.registry });
+      const responses = await runTask(args.client, task, args.modelIds, { maxOutputTokens: LIMITS.maxOutputTokens, timeoutMs: args.timeoutMs ?? LIMITS.answerTimeoutMs, registry: args.registry });
       const graded = await gradeTask(args.client, task, responses, args.graderIds, { registry: args.registry, seed: id });
       return { task, responses, graded };
     }),
@@ -91,6 +91,10 @@ export async function createBakeoff(args: {
     errors: perTask.flatMap((p) => [...p.responses.filter((r) => r.error).map(() => `Task ${p.task.id.slice(1)}: one model didn't answer in time or returned an error.`), ...p.graded.errors]),
   };
 }
+
+/** Why answers failed or were cut short. For the server log only: it names models. */
+export const answerProblems = (b: Bakeoff): string[] =>
+  b.responses.filter((r) => r.error || r.cutOff).map((r) => `${r.taskId} ${r.modelId}: ${r.error ?? "cut off at the length limit"} (${(r.latencyMs / 1000).toFixed(1)}s, ${r.outputTokens} tokens)`);
 
 export const totalCostUSD = (b: Bakeoff) => b.cost.contestantsUSD + b.cost.judgesUSD;
 

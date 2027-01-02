@@ -36,6 +36,9 @@ export async function runTask(client: ChatClient, task: Task, modelIds: string[]
           },
           { signal: controller.signal },
         );
+        // OpenRouter can report a provider failure inside a normal (200) reply.
+        const failure = (res as { error?: { message?: string } }).error ?? (res.choices?.[0] as { error?: { message?: string } } | undefined)?.error;
+        if (failure) throw new Error(failure.message ?? "Provider error");
         const latencyMs = Math.round(now() - started);
         const usage = { inputTokens: res.usage?.prompt_tokens ?? 0, outputTokens: res.usage?.completion_tokens ?? 0 };
         const text = res.choices[0]?.message?.content ?? "";
@@ -47,6 +50,7 @@ export async function runTask(client: ChatClient, task: Task, modelIds: string[]
           ...usage,
           costUSD: callCostUSD(usage, model), // blank answers are still billed
           ...(text.trim() ? {} : { error: `Empty answer (finish_reason: ${res.choices[0]?.finish_reason ?? "none"})` }),
+          ...(text.trim() && res.choices[0]?.finish_reason === "length" ? { cutOff: true } : {}),
         };
       } catch (err) {
         const aborted = controller.signal.aborted;

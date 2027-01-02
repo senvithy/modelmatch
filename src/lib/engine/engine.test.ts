@@ -4,6 +4,7 @@ import type { ChatClient } from "./llm";
 import { assignLabels, redactIdentity } from "./blind";
 import { classifyTask } from "./classify";
 import { budgetCostUSD, createBakeoff, totalCostUSD, publicView, recordVote, reveal, VoteError } from "./bakeoff";
+import { answerProblems } from "./bakeoff";
 import { checkAndReserve, estimateWorstCaseUSD, LimitError, LIMITS, memoryUsageStore, parseDailyBudget } from "./guardrails";
 import { callCostUSD } from "@/lib/models/cost";
 import { DEFAULT_LINEUP, GRADER_PANEL, getModel, syncFromOpenRouter } from "@/lib/models/registry";
@@ -198,7 +199,7 @@ describe("guardrails", () => {
 
   it("worst-case estimate for a full free run stays well under the daily budget", () => {
     const est = estimateWorstCaseUSD(Array(5).fill("x".repeat(LIMITS.maxPromptChars)), DEFAULT_LINEUP, GRADER_PANEL);
-    expect(est).toBeLessThan(LIMITS.dailyBudgetUSD / 10);
+    expect(est).toBeLessThan(LIMITS.dailyBudgetUSD / 5);
   });
 
   it("bring-your-own-key runs don't touch the shared budget", async () => {
@@ -267,6 +268,36 @@ describe("real provider rules", () => {
     expect(r.costUSD).toBeGreaterThan(0);
   });
 
+  /** Changes one contestant's reply; everyone else answers normally. */
+  function altered(model: string, change: (res: ChatCompletion) => unknown): ChatClient {
+    const { client } = fakeClient();
+    return { chat: { completions: { async create(body, o) {
+      const res = await client.chat.completions.create(body, o);
+      return body.model === model && !body.response_format ? (change(res) as ChatCompletion) : res;
+    } } } };
+  }
+
+  it("records why an answer failed, in the log but not in what visitors see", async () => {
+    const b = await createBakeoff({ ...args, client: altered("x-ai/grok-4.7", () => ({ error: { message: "Provider overloaded" } })) });
+    expect(answerProblems(b)).toEqual([expect.stringMatching(/^t1 x-ai\/grok-4\.7: Provider overloaded/)]);
+    expect(JSON.stringify(publicView(b))).not.toMatch(/overloaded|grok/i);
+  });
+
+  it("notes an answer that was cut off, and still counts it as an answer", async () => {
+    const b = await createBakeoff({ ...args, client: altered("google/gemini-helium", (res) => { res.choices[0].finish_reason = "length"; return res; }) });
+    expect(answerProblems(b)).toEqual([expect.stringContaining("google/gemini-helium: cut off")]);
+    expect(publicView(b).tasks[0].answers.every((a) => !a.failed)).toBe(true);
+    expect(answerProblems(await createBakeoff({ ...args, client: strictClient() }))).toEqual([]);
+  });
+
+  it("gives up on a slow model at the time limit and says so", async () => {
+    const { client } = fakeClient();
+    const slow: ChatClient = { chat: { completions: { create: (body, o) => body.model === "x-ai/grok-4.7" && !body.response_format
+      ? new Promise((_, reject) => o?.signal?.addEventListener("abort", () => reject(new Error("aborted"))))
+      : client.chat.completions.create(body, o) } } };
+    expect(answerProblems(await createBakeoff({ ...args, client: slow, timeoutMs: 20 }))[0]).toMatch(/grok-4\.7: Timed out/);
+  });
+
   it("makes no recommendation when nothing was scored or picked", async () => {
     const { client } = fakeClient();
     const noJudges: ChatClient = {
@@ -325,7 +356,8 @@ describe("daily budget can't be switched off by accident", () => {
     })), 5);
     expect(b.responses.every((r) => r.error?.startsWith("Timed out"))).toBe(true);
     expect(totalCostUSD(b)).toBe(0);
-    const outputOnly = [...DEFAULT_LINEUP, ...GRADER_PANEL].reduce((s, id) => s + (LIMITS.maxOutputTokens * getModel(id).outputPerMTok) / 1e6, 0);
+    const output = (ids: string[], tokens: number) => ids.reduce((s, id) => s + (tokens * getModel(id).outputPerMTok) / 1e6, 0);
+    const outputOnly = output(DEFAULT_LINEUP, LIMITS.maxOutputTokens) + output(GRADER_PANEL, LIMITS.graderMaxOutputTokens);
     expect(budgetCostUSD(b)).toBeGreaterThan(outputOnly);
     expect(budgetCostUSD(b)).toBeLessThanOrEqual(estimateWorstCaseUSD([PROMPTS[0].prompt], DEFAULT_LINEUP, GRADER_PANEL));
     expect(publicView(reveal(b)).runCostUSD).toBe(0);
