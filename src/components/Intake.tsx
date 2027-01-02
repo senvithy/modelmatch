@@ -159,7 +159,7 @@ export function Intake({ mock, onStart }: { mock: boolean; onStart: () => void }
         {step !== "uses" && (
           <Bot id="tasks" current={step === "tasks"}>
             Which tasks should we test?
-            <span className="question-note">Paste up to {maxTasks} things you've asked an AI to do recently, in your own wording. Leave out anything private: your tasks are sent to the AI providers to be answered.</span>
+            <span className="question-note">Paste up to {maxTasks} things you've asked an AI to do recently, in your own wording. Leave out anything private: your tasks are sent to the AI providers, and anyone with your results link can read them for 90 days.</span>
           </Bot>
         )}
 

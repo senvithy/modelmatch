@@ -11,7 +11,7 @@ import { REASONING, type ChatClient } from "./llm";
 import { LIMITS } from "./guardrails";
 import { assignLabels, redactIdentity } from "./blind";
 import { CRITERIA, type Grade, type ModelResponse, type Task } from "./types";
-import { callCostUSD } from "@/lib/models/cost";
+import { callCostUSD, unconfirmedCostUSD, worstCaseCostUSD } from "@/lib/models/cost";
 import { getModel, type ModelInfo } from "@/lib/models/registry";
 
 const RUBRIC = `Score each answer from 1 to 10 on:
@@ -65,11 +65,12 @@ const RESPONSE_FORMAT = {
 export interface GradeTaskResult {
   grades: Grade[];
   graderCostUSD: number;
+  unconfirmedUSD: number; // the most that failed judge calls may still be billed
   errors: string[];
 }
 
 export async function gradeTask(client: ChatClient, task: Task, responses: ModelResponse[], graderIds: string[], opts: { registry?: ModelInfo[]; seed: string; timeoutMs?: number }): Promise<GradeTaskResult> {
-  const out: GradeTaskResult = { grades: [], graderCostUSD: 0, errors: [] };
+  const out: GradeTaskResult = { grades: [], graderCostUSD: 0, unconfirmedUSD: 0, errors: [] };
 
   await Promise.all(
     graderIds.map(async (graderId) => {
@@ -82,6 +83,8 @@ export async function gradeTask(client: ChatClient, task: Task, responses: Model
         })
         .join("\n\n");
 
+      const question = `<task>\n${task.prompt}\n</task>\n\n${answers}\n\nGrade every answer label: ${slots.map((s) => s.label).join(", ")}.`;
+      let costKnown = false;
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 45_000);
       try {
@@ -92,10 +95,11 @@ export async function gradeTask(client: ChatClient, task: Task, responses: Model
           response_format: RESPONSE_FORMAT,
           messages: [
             { role: "system", content: `You are an impartial expert evaluator.\n${RUBRIC}\nReturn JSON only.` },
-            { role: "user", content: `<task>\n${task.prompt}\n</task>\n\n${answers}\n\nGrade every answer label: ${slots.map((s) => s.label).join(", ")}.` },
+            { role: "user", content: question },
           ],
         }, { signal: controller.signal });
         out.graderCostUSD += callCostUSD({ inputTokens: res.usage?.prompt_tokens ?? 0, outputTokens: res.usage?.completion_tokens ?? 0 }, getModel(graderId, opts.registry));
+        costKnown = true;
 
         const parsed = gradeSchema.safeParse(JSON.parse(res.choices[0]?.message?.content ?? "{}"));
         if (!parsed.success) throw new Error("Judge returned an invalid format");
@@ -110,6 +114,8 @@ export async function gradeTask(client: ChatClient, task: Task, responses: Model
           });
         }
       } catch (err) {
+        // An unreadable reply was already priced above; only a lost one is a guess.
+        if (!costKnown) out.unconfirmedUSD += unconfirmedCostUSD(err, controller.signal.aborted, worstCaseCostUSD(question.length, LIMITS.graderMaxOutputTokens, getModel(graderId, opts.registry)));
         console.warn("[judge]", graderId, err instanceof Error ? err.message : err);
         out.errors.push(`Task ${task.id.slice(1)}: one judge couldn't score the answers.`);
       } finally {

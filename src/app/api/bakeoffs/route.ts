@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { createBakeoff, publicView, totalCostUSD } from "@/lib/engine/bakeoff";
+import { budgetCostUSD, createBakeoff, publicView, totalCostUSD } from "@/lib/engine/bakeoff";
 import { checkAndReserve, LimitError } from "@/lib/engine/guardrails";
 import { openRouterClient } from "@/lib/engine/llm";
 import { isMockMode, mockClient } from "@/lib/engine/mock";
@@ -45,23 +45,24 @@ export const POST = api(async (req: Request) => {
     throw err;
   }
 
-  let actual = 0;
+  // If the run crashes before we know its cost, keep the whole reservation.
+  let spent = reservation.reservedUSD;
   try {
     // The user's key is used for this request only. It is never stored or logged.
     const bakeoff = await createBakeoff({ client: mock ? mockClient() : openRouterClient(apiKey ?? serverKey!), ownerKey: owner, prompts: tasks, modelIds, graderIds: GRADER_PANEL, tasksPerMonth, registry });
-    actual = totalCostUSD(bakeoff);
+    spent = budgetCostUSD(bakeoff);
     if (bakeoff.responses.every((r) => r.error)) {
       console.error("[bakeoff] every model failed:", [...new Set(bakeoff.responses.map((r) => `${r.modelId}: ${r.error}`))].join("; "));
       await reservation.refundRun();
       return NextResponse.json({ error: "None of the AI models answered. This didn't use up your free run, so please try again in a few minutes." }, { status: 502 });
     }
     await state.bakeoffs.save(bakeoff);
-    console.info("[bakeoff]", JSON.stringify({ id: bakeoff.id, byok, tasks: tasks.length, costUSD: Number(actual.toFixed(4)), errors: bakeoff.errors.length }));
+    console.info("[bakeoff]", JSON.stringify({ id: bakeoff.id, byok, tasks: tasks.length, costUSD: Number(totalCostUSD(bakeoff).toFixed(4)), budgetUSD: Number(spent.toFixed(4)), errors: bakeoff.errors.length }));
     return NextResponse.json(publicView(bakeoff, registry), { status: 201 });
   } catch (err) {
     console.error("[bakeoff] failed", err instanceof Error ? err.message : err);
     return NextResponse.json({ error: "The bake-off failed to run. Please try again." }, { status: 502 });
   } finally {
-    await reservation.settle(actual);
+    await reservation.settle(spent);
   }
 });

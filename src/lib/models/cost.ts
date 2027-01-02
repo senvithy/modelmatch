@@ -22,6 +22,16 @@ export function worstCaseCostUSD(promptChars: number, maxOutputTokens: number, m
   return callCostUSD({ inputTokens: Math.ceil(promptChars / 4) + 200, outputTokens: maxOutputTokens }, model);
 }
 
+/**
+ * What to hold against the daily budget when a call fails. An HTTP error reply
+ * isn't billed. A timeout or dropped connection might be: the model may have
+ * finished its answer after we stopped waiting, so assume the worst case.
+ */
+export function unconfirmedCostUSD(err: unknown, timedOut: boolean, worstCaseUSD: number): number {
+  const gotErrorReply = typeof (err as { status?: unknown } | null)?.status === "number";
+  return timedOut || !gotErrorReply ? worstCaseUSD : 0;
+}
+
 /** What a user would spend per month at their own volume. */
 export function monthlyCostUSD(avgCostPerTask: number, tasksPerMonth: number): number {
   return avgCostPerTask * tasksPerMonth;

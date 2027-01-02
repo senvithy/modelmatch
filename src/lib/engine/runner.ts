@@ -1,6 +1,6 @@
 import { REASONING, type ChatClient } from "./llm";
 import type { ModelResponse, Task } from "./types";
-import { callCostUSD } from "@/lib/models/cost";
+import { callCostUSD, unconfirmedCostUSD, worstCaseCostUSD } from "@/lib/models/cost";
 import { getModel, type ModelInfo } from "@/lib/models/registry";
 
 export interface RunOptions {
@@ -53,6 +53,7 @@ export async function runTask(client: ChatClient, task: Task, modelIds: string[]
         return {
           taskId: task.id, modelId, text: "", latencyMs: Math.round(now() - started),
           inputTokens: 0, outputTokens: 0, costUSD: 0,
+          unconfirmedUSD: unconfirmedCostUSD(err, aborted, worstCaseCostUSD(task.prompt.length, opts.maxOutputTokens, model)),
           error: aborted ? `Timed out after ${opts.timeoutMs / 1000}s` : err instanceof Error ? err.message : "Request failed",
         };
       } finally {
