@@ -6,6 +6,24 @@
 import { worstCaseCostUSD } from "@/lib/models/cost";
 import { getModel, type ModelInfo } from "@/lib/models/registry";
 
+const DEFAULT_DAILY_BUDGET_USD = 10;
+
+/**
+ * Reads DAILY_BUDGET_USD the way a person might type it: "5", "$5", "5 USD".
+ * Anything unreadable falls back to the default. It must never become NaN:
+ * every "is this over the cap?" check against NaN is false, so there'd be no cap.
+ */
+export function parseDailyBudget(raw: string | undefined): number {
+  const text = raw?.trim().replace(/^(["'])(.*)\1$/, "$2").trim();
+  if (!text) return DEFAULT_DAILY_BUDGET_USD;
+  const amount = text.match(/^(?:USD?)?\s*\$?\s*(\d+(?:\.\d+)?|\.\d+)\s*\$?\s*(?:USD)?$/i)?.[1];
+  if (amount === undefined) {
+    console.error(`[setup] DAILY_BUDGET_USD isn't a number, so the daily limit is $${DEFAULT_DAILY_BUDGET_USD}. Set it to digits only, such as 5.`);
+    return DEFAULT_DAILY_BUDGET_USD;
+  }
+  return Number(amount);
+}
+
 export const LIMITS = {
   free: { maxTasks: 5, runsPerDay: 1 },
   byok: { maxTasks: 30, runsPerDay: 20 }, // user's own key: their bill, looser limits
@@ -13,7 +31,7 @@ export const LIMITS = {
   // Both include the model's hidden thinking tokens, not just the visible answer.
   maxOutputTokens: 3_000,
   graderMaxOutputTokens: 3_000,
-  dailyBudgetUSD: Number(process.env.DAILY_BUDGET_USD ?? 10),
+  dailyBudgetUSD: parseDailyBudget(process.env.DAILY_BUDGET_USD),
 };
 
 export class LimitError extends Error {

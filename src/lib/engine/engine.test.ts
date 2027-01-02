@@ -3,8 +3,8 @@ import type { ChatCompletion, ChatCompletionCreateParamsNonStreaming } from "ope
 import type { ChatClient } from "./llm";
 import { assignLabels, redactIdentity } from "./blind";
 import { classifyTask } from "./classify";
-import { createBakeoff, publicView, recordVote, reveal, VoteError } from "./bakeoff";
-import { checkAndReserve, estimateWorstCaseUSD, LimitError, LIMITS, memoryUsageStore } from "./guardrails";
+import { budgetCostUSD, createBakeoff, totalCostUSD, publicView, recordVote, reveal, VoteError } from "./bakeoff";
+import { checkAndReserve, estimateWorstCaseUSD, LimitError, LIMITS, memoryUsageStore, parseDailyBudget } from "./guardrails";
 import { callCostUSD } from "@/lib/models/cost";
 import { DEFAULT_LINEUP, GRADER_PANEL, getModel, syncFromOpenRouter } from "@/lib/models/registry";
 
@@ -305,5 +305,39 @@ describe("real provider rules", () => {
   it("masks the model tier along with the name", () => {
     expect(redactIdentity("I'm Claude Sonnet 5.6, hello")).toBe("I'm [model], hello");
     expect(redactIdentity("Here is a haiku about rain")).toBe("Here is a haiku about rain");
+  });
+});
+
+describe("daily budget can't be switched off by accident", () => {
+  it.each([["5", 5], ["$5", 5], [" $ 2.50 ", 2.5], ["5 USD", 5], ['"5"', 5], ["0", 0], [undefined, 10], ["", 10], ["five", 10], ["-5", 10], ["5,00", 10], ["Infinity", 10]])("reads %j as %d", (raw, usd) => {
+    expect(parseDailyBudget(raw)).toBe(usd);
+  });
+
+  const run = (client: ChatClient, timeoutMs?: number) =>
+    createBakeoff({ client, ownerKey: "o", prompts: [PROMPTS[0]], modelIds: DEFAULT_LINEUP, graderIds: GRADER_PANEL, tasksPerMonth: 100, timeoutMs });
+  const failing = (fail: (signal?: AbortSignal) => Promise<never>): ChatClient => ({ chat: { completions: { create: (_b, o) => fail(o?.signal) } } });
+
+  it("counts timed-out calls at worst case, without adding them to the cost shown", async () => {
+    // Contestants time out; judges lose their connection.
+    const b = await run(failing((signal) => new Promise((_, reject) => {
+      signal?.addEventListener("abort", () => reject(new Error("aborted")));
+      setTimeout(() => reject(new Error("connection lost")), 100);
+    })), 5);
+    expect(b.responses.every((r) => r.error?.startsWith("Timed out"))).toBe(true);
+    expect(totalCostUSD(b)).toBe(0);
+    const outputOnly = [...DEFAULT_LINEUP, ...GRADER_PANEL].reduce((s, id) => s + (LIMITS.maxOutputTokens * getModel(id).outputPerMTok) / 1e6, 0);
+    expect(budgetCostUSD(b)).toBeGreaterThan(outputOnly);
+    expect(budgetCostUSD(b)).toBeLessThanOrEqual(estimateWorstCaseUSD([PROMPTS[0].prompt], DEFAULT_LINEUP, GRADER_PANEL));
+    expect(publicView(reveal(b)).runCostUSD).toBe(0);
+  });
+
+  it("doesn't count calls the provider refused with an error reply", async () => {
+    const b = await run(failing(async () => { throw Object.assign(new Error("rate limited"), { status: 429 }); }));
+    expect(budgetCostUSD(b)).toBe(0);
+  });
+
+  it("matches the real cost when every call succeeds", async () => {
+    const b = await run(fakeClient().client);
+    expect(budgetCostUSD(b)).toBe(totalCostUSD(b));
   });
 });

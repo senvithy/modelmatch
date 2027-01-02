@@ -44,7 +44,7 @@ Every model runs at the same low reasoning setting, so none wins just by being a
 ### Keeping a free demo affordable
 
 - Spend is reserved with one atomic Redis step, so simultaneous visitors can't slip past the cap together.
-- Worst-case cost is estimated **before** any model is called and reserved against a daily budget (`DAILY_BUDGET_USD`, default $10). The unused part is released afterwards.
+- Worst-case cost is estimated **before** any model is called and reserved against a daily budget (`DAILY_BUDGET_USD`, default $10). The unused part is released afterwards. Calls that time out count at their worst-case cost, because the provider may still bill them.
 - Free tier: 5 tasks, one run per day per visitor, 6,000 characters per task, 3,000 output tokens per answer (including hidden thinking).
 - Bring your own OpenRouter key for up to 30 tasks. The key is used for that request only, never stored or logged.
 - Prices are pulled live from OpenRouter hourly, with list-price fallbacks.

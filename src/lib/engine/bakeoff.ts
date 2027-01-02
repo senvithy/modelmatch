@@ -28,7 +28,7 @@ export interface Bakeoff {
   votes: Vote[];
   revealed: boolean;
   tasksPerMonth: number;
-  cost: { contestantsUSD: number; judgesUSD: number };
+  cost: { contestantsUSD: number; judgesUSD: number; unconfirmedUSD?: number };
   errors: string[];
 }
 
@@ -85,6 +85,7 @@ export async function createBakeoff(args: {
     cost: {
       contestantsUSD: responses.reduce((s, r) => s + r.costUSD, 0),
       judgesUSD: perTask.reduce((s, p) => s + p.graded.graderCostUSD, 0),
+      unconfirmedUSD: perTask.reduce((s, p) => s + p.graded.unconfirmedUSD + p.responses.reduce((t, r) => t + (r.unconfirmedUSD ?? 0), 0), 0),
     },
     // Kept generic: provider error text can name the model and break the blind test.
     errors: perTask.flatMap((p) => [...p.responses.filter((r) => r.error).map(() => `Task ${p.task.id.slice(1)}: one model didn't answer in time or returned an error.`), ...p.graded.errors]),
@@ -92,6 +93,9 @@ export async function createBakeoff(args: {
 }
 
 export const totalCostUSD = (b: Bakeoff) => b.cost.contestantsUSD + b.cost.judgesUSD;
+
+/** What a run counts for against the daily budget: known cost plus calls that may still be billed. */
+export const budgetCostUSD = (b: Bakeoff) => totalCostUSD(b) + (b.cost.unconfirmedUSD ?? 0);
 
 export class VoteError extends Error {}
 

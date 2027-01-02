@@ -55,6 +55,7 @@ export function Report({ view }: { view: View }) {
             <button className="btn btn-onband" onClick={share}><CopyIcon done={copied} /><MorphText text={copied ? "Link copied" : "Copy results link"} /></button>
             <Link href="/" className="btn btn-ghost">Run another test</Link>
           </div>
+          <p className="mx-auto mt-5 max-w-[34rem] text-sm text-[var(--band-soft)]">Anyone with this link can read the tasks and answers below for 90 days.</p>
         </section>
       </div>
       <main className="mx-auto max-w-4xl px-4 pb-24 sm:px-6">

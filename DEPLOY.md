@@ -22,7 +22,7 @@ Create an empty repository on github.com (no README), then run the two `git remo
 1. On vercel.com, choose **Add New → Project** and import your GitHub repository. Leave the build settings as they are.
 2. Before deploying, open **Environment Variables** and add:
    - `OPENROUTER_API_KEY` = your key
-   - `DAILY_BUDGET_USD` = `10` (or lower while testing)
+   - `DAILY_BUDGET_USD` = `5` (digits only; if you leave it out, the limit is $10 a day)
 3. Deploy. The home page will load, but running a test or opening results will fail until you add the database in the next step. That's expected: it refuses to save results without real storage.
 
 ## 4. Add the database

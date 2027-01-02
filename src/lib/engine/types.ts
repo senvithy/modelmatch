@@ -27,6 +27,7 @@ export interface ModelResponse {
   inputTokens: number;
   outputTokens: number;
   costUSD: number;
+  unconfirmedUSD?: number; // the most a failed call may still be billed; counts toward the daily budget only
   error?: string;
 }
 
