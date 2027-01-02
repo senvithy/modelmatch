@@ -29,6 +29,7 @@ export interface ModelResponse {
   costUSD: number;
   unconfirmedUSD?: number; // the most a failed call may still be billed; counts toward the daily budget only
   error?: string;
+  cutOff?: boolean; // the answer hit the length limit partway through
 }
 
 export const CRITERIA = ["accuracy", "completeness", "clarity", "instruction_following"] as const;

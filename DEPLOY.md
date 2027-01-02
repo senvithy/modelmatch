@@ -46,7 +46,8 @@ On your repository's main page on GitHub, choose **Add file → Upload files**, 
 ## Things to know
 
 - **Never set `MOCK_MODELS` on Vercel.** It's ignored on production deployments anyway.
+- If an answer fails or is cut short, the reason is in the Vercel logs on a line starting with `[answers]`.
 - Results links last 90 days, then expire.
 - If every model fails, the visitor's free run is given back. The reason is in the Vercel logs.
-- A test with 5 tasks usually takes under a minute. If your Vercel plan cuts functions off sooner, the run fails with an error; lower the free task limit in `src/lib/engine/guardrails.ts`.
+- A test can take up to about three minutes: two for the answers, then the judges. If your Vercel plan cuts functions off sooner, the run fails with an error; lower the free task limit in `src/lib/engine/guardrails.ts`.
 - Model names are checked against OpenRouter's live list on startup. If one is renamed, the logs say which, and you update `src/lib/models/registry.ts`.

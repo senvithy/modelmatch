@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { budgetCostUSD, createBakeoff, publicView, totalCostUSD } from "@/lib/engine/bakeoff";
+import { answerProblems, budgetCostUSD, createBakeoff, publicView, totalCostUSD } from "@/lib/engine/bakeoff";
 import { checkAndReserve, LimitError } from "@/lib/engine/guardrails";
 import { openRouterClient } from "@/lib/engine/llm";
 import { isMockMode, mockClient } from "@/lib/engine/mock";
@@ -9,7 +9,7 @@ import { DEFAULT_LINEUP, GRADER_PANEL } from "@/lib/models/registry";
 import { api, clientIp, getRegistry, state, visitorId } from "@/lib/server";
 
 export const runtime = "nodejs";
-export const maxDuration = 120;
+export const maxDuration = 300;
 
 const body = z.object({
   tasks: z.array(z.object({ prompt: z.string().trim().min(10, "Each task needs at least 10 characters"), type: z.enum(TASK_TYPES).optional() })).min(1).max(30),
@@ -51,6 +51,8 @@ export const POST = api(async (req: Request) => {
     // The user's key is used for this request only. It is never stored or logged.
     const bakeoff = await createBakeoff({ client: mock ? mockClient() : openRouterClient(apiKey ?? serverKey!), ownerKey: owner, prompts: tasks, modelIds, graderIds: GRADER_PANEL, tasksPerMonth, registry });
     spent = budgetCostUSD(bakeoff);
+    const problems = answerProblems(bakeoff);
+    if (problems.length) console.warn("[answers]", bakeoff.id, problems.join("; "));
     if (bakeoff.responses.every((r) => r.error)) {
       console.error("[bakeoff] every model failed:", [...new Set(bakeoff.responses.map((r) => `${r.modelId}: ${r.error}`))].join("; "));
       await reservation.refundRun();

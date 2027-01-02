@@ -45,7 +45,7 @@ Every model runs at the same low reasoning setting, so none wins just by being a
 
 - Spend is reserved with one atomic Redis step, so simultaneous visitors can't slip past the cap together.
 - Worst-case cost is estimated **before** any model is called and reserved against a daily budget (`DAILY_BUDGET_USD`, default $10). The unused part is released afterwards. Calls that time out count at their worst-case cost, because the provider may still bill them.
-- Free tier: 5 tasks, one run per day per visitor, 6,000 characters per task, 3,000 output tokens per answer (including hidden thinking).
+- Free tier: 5 tasks, one run per day per visitor, 6,000 characters per task, 6,000 output tokens per answer (including hidden thinking).
 - Bring your own OpenRouter key for up to 30 tasks. The key is used for that request only, never stored or logged.
 - Prices are pulled live from OpenRouter hourly, with list-price fallbacks.
 
@@ -70,7 +70,7 @@ Several good tools compare AI models. Each answers a slightly different question
 ```bash
 npm install
 cp .env.example .env.local   # add OPENROUTER_API_KEY to enable free runs
-npm test                     # 51 tests, no API key needed (scripted fake models)
+npm test                     # 69 tests, no API key needed (scripted fake models)
 npm run dev
 ```
 

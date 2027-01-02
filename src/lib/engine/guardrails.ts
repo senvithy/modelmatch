@@ -29,7 +29,8 @@ export const LIMITS = {
   byok: { maxTasks: 30, runsPerDay: 20 }, // user's own key: their bill, looser limits
   maxPromptChars: 6_000, // about 1,500 tokens per task
   // Both include the model's hidden thinking tokens, not just the visible answer.
-  maxOutputTokens: 3_000,
+  maxOutputTokens: 6_000,
+  answerTimeoutMs: 120_000, // plus 45s for the judges; keep the total under maxDuration in api/bakeoffs/route.ts
   graderMaxOutputTokens: 3_000,
   dailyBudgetUSD: parseDailyBudget(process.env.DAILY_BUDGET_USD),
 };
